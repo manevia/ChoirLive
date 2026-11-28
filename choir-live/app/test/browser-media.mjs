@@ -99,10 +99,27 @@ try{
    constructor(...args){super(...args);(window.__testSockets??=[]).push(this);}
   };
  });
- await recovery.goto(base+'/?view=singer');
+ // Role pages intentionally require valid invitations; create a disposable
+ // rehearsal through the real signaling API before opening the singer view.
+ await recovery.goto(base+'/?view=audio');
+ const invite=await recovery.evaluate(async ({url,code})=>{
+  return await new Promise((resolve,reject)=>{
+   const ws=new WebSocket(url);
+   const timeout=setTimeout(()=>{ws.close();reject(Error('Invitation setup timed out'));},6000);
+   ws.onopen=()=>ws.send(JSON.stringify({id:77,action:'createSession',data:{hostCode:code,title:'Recovery test',minutes:15}}));
+   ws.onmessage=event=>{
+    const message=JSON.parse(event.data);
+    if(message.id!==77)return;
+    clearTimeout(timeout);ws.close();
+    if(message.error)reject(Error(message.error));
+    else resolve({room:message.data.room,token:message.data.invitations.singer});
+   };
+   ws.onerror=()=>{clearTimeout(timeout);reject(Error('Invitation setup failed'));};
+  });
+ },{url:wsUrl,code:'integration-conductor-secret-456'});
+ const fragment=new URLSearchParams({room:invite.room,role:'singer',invite:invite.token});
+ await recovery.goto(base+'/?view=singer#'+fragment);
  await recovery.getByLabel('Your name').fill('Recovery Singer');
- await recovery.getByLabel('Room').fill('RECOVERY');
- await recovery.getByLabel('Access code').fill(codeSinger);
  await recovery.getByRole('button',{name:'Join / Rejoin room'}).click();
  await recovery.getByText('Connected — wear headphones').waitFor({timeout:20000});
  await recovery.evaluate(()=>{
