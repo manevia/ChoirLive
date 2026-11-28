@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChoirCoreClient } from '../../../choircore/sdk/index.mjs';
+import { networkQuality } from '../../../choircore/sdk/networkQuality.mjs';
+import type {ChoirCoreNetworkStats} from '../../../choircore/sdk/networkQuality.mjs';
 import { recoveryDelayMs, retryableJoinError, MAX_RECONNECT_ATTEMPTS } from '../../../choircore/sdk/reconnectPolicy.mjs';
 import './ChoirRoom.css';
 import type {Invitation} from './sessionInvitations';
@@ -27,6 +29,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  const [remotes,setRemotes]=useState<Remote[]>([]);
  const [participants,setParticipants]=useState<Participant[]>([]);
  const [network,setNetwork]=useState('Network measurements pending');
+ const [quality,setQuality]=useState('unknown');
  const client=useRef<ChoirCoreClient|null>(null);
  const mic=useRef<MediaStream|null>(null);
  const audio=useRef<Map<string,HTMLAudioElement>>(new Map());
@@ -54,6 +57,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
   client.current?.close();client.current=null;
   mic.current?.getTracks().forEach(track=>track.stop());mic.current=null;
   clearAudio();setJoined(false);setConnecting(false);setMuted(false);
+  setQuality('unknown');setNetwork('Network measurements pending');
  };
  const leave=()=>{disconnect();setStatus('Disconnected');};
  const scheduleReconnect=()=>{
@@ -144,10 +148,16 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  useEffect(()=>{
   if(!joined)return;
   let active=true;
+  let previous:ChoirCoreNetworkStats|null=null;
   const measure=async()=>{
    try{
     const result=await client.current?.getNetworkStats();
-    if(result&&active)setNetwork(`RTT: ${result.roundTripMs===null?'unavailable':result.roundTripMs+' ms'} · jitter: ${result.jitterMs===null?'unavailable':result.jitterMs+' ms'} · packets lost: ${result.packetsLost} / received: ${result.packetsReceived}`);
+    if(result&&active){
+     const report=networkQuality(previous,result);
+     previous=result;
+     setQuality(report.level);
+     setNetwork(`Quality: ${report.level.toUpperCase()} · RTT: ${report.roundTripMs===null?'unavailable':report.roundTripMs+' ms'} · jitter: ${report.jitterMs===null?'unavailable':report.jitterMs+' ms'} · interval packet loss: ${report.lossPercent===null?'collecting':report.lossPercent.toFixed(1)+'%'} · ${report.advice}`);
+    }
    }catch{if(active)setNetwork('Network measurements unavailable');}
   };
   void measure();const timer=window.setInterval(()=>void measure(),5000);
@@ -188,7 +198,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    {lastCue&&<p role="status">Conductor: {lastCue}</p>}
    {client.current&&<RehearsalReactions client={client.current}/>}
    {client.current&&(role==='conductor'?<RehearsalRecorder client={client.current} room={room} makeMix={makeMix}/>:<RecordingNotice client={client.current}/>)}
-   <p className="choir-hint" role="status">{network}</p>
+   <p className="choir-hint" role="status" aria-label={`Network quality: ${quality}`}>{network}</p>
    <p className="choir-hint">RTT and jitter are network indicators, not guaranteed choir synchronization or end-to-end audio latency.</p>
   </div>}
   {!joined&&!connecting&&showCheck&&<MicrophoneTest/>}
