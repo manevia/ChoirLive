@@ -93,6 +93,9 @@ export default function ChoirCoreOutputDesk({invitation}:{invitation?:Invitation
     void output.current?.play().catch(()=>setStatus('Click Enable audio output to hear the choir'));
    });
    c.on('trackClosed',({producerId})=>removeSource(producerId));
+   c.on('mediaInterrupted',()=>setStatus('Audio reception interrupted. Waiting for network recovery…'));
+   c.on('mediaRestored',()=>setStatus('Audio reception restored'));
+   c.on('mediaFailed',()=>{if(client.current===c)stop('Media transport failed. Reconnect the Sound Desk.');});
    c.on('disconnected',()=>{if(client.current===c)stop('ChoirCore signaling lost. Reconnect the Sound Desk; any active local recording was finalized.');});
    c.on('error',error=>setStatus('Audio connection issue: '+String(error)));
    // The desk receives media but never publishes its microphone.
