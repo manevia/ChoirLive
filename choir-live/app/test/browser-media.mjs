@@ -16,7 +16,7 @@ const server=spawn(process.execPath,['../../choircore/server/index.mjs'],{
  stdio:['ignore','pipe','pipe']
 });
 const vite=spawn('node',['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(sitePort),'--strictPort'],{
- cwd:process.cwd(),stdio:['ignore','pipe','pipe']
+ cwd:process.cwd(),env:{...process.env,VITE_CHOIRCORE_URL:`ws://127.0.0.1:${serverPort}`},stdio:['ignore','pipe','pipe']
 });
 let logs='';
 for(const [label,child] of [['server',server],['vite',vite]]) {
