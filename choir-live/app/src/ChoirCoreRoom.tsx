@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChoirCoreClient } from '../../../choircore/sdk/index.mjs';
+import { recoveryDelayMs, retryableJoinError, MAX_RECONNECT_ATTEMPTS } from '../../../choircore/sdk/reconnectPolicy.mjs';
 import './ChoirRoom.css';
 import type {Invitation} from './sessionInvitations';
 import MicrophoneTest from './MicrophoneTest';
@@ -57,15 +58,15 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  const leave=()=>{disconnect();setStatus('Disconnected');};
  const scheduleReconnect=()=>{
   if(!mounted.current||!reconnectAllowed.current)return;
-  if(reconnectAttempts.current>=3){
+  const delay=recoveryDelayMs(reconnectAttempts.current);
+  if(delay===null){
    reconnectAllowed.current=false;joiningAgain.current=false;
    setStatus('Reconnection unsuccessful after three attempts. Select Join / Rejoin room to try again.');
    return;
   }
-  const delay=2000*2**reconnectAttempts.current;
   reconnectAttempts.current++;
   joiningAgain.current=true;
-  setStatus(`Connection interrupted. Rejoining in ${delay/1000} seconds (attempt ${reconnectAttempts.current}/3)…`);
+  setStatus(`Connection interrupted. Rejoining in ${delay/1000} seconds (attempt ${reconnectAttempts.current}/${MAX_RECONNECT_ATTEMPTS})…`);
   if(reconnectTimer.current!==null)clearTimeout(reconnectTimer.current);
   reconnectTimer.current=setTimeout(()=>{
    reconnectTimer.current=null;
@@ -132,7 +133,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    stream?.getTracks().forEach(track=>track.stop());
    c.close();
    if(id===attempt.current&&mounted.current){
-    const retry=joiningAgain.current&&reconnectAllowed.current&&!/Unauthorized|expired|ended|not started|activation|capacity/i.test(String(error));
+    const retry=joiningAgain.current&&reconnectAllowed.current&&retryableJoinError(error);
     disconnect(retry);
     if(retry)scheduleReconnect();
     else setStatus('Connection failed: '+String(error));
