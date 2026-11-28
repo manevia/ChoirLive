@@ -147,6 +147,13 @@ async function getRoom(name) {
  return opening;
 }
 const reactions=new Set(['👍','👏','❤️','🎵','🙋','✅','⏳','🔇']);
+function roomRoster(room){
+ return [...room.peers].map(p=>({id:p.memberId,name:p.name,role:p.role,section:p.section}));
+}
+function sendRoster(room){
+ const participants=roomRoster(room);
+ for(const p of room.peers)notify(p.ws,'participantList',{participants});
+}
 function sendRecordingState(room,reason=''){
  for(const p of room.peers)notify(p.ws,'recordingState',{active:!!room.recorder,by:room.recorder?.name||'',own:room.recorder===p,reason,revision:room.revision||0});
 }
@@ -157,6 +164,7 @@ function closePeer(peer){
  for(const t of peer.transports.values())t.close();
  peer.transports.clear();peer.producers.clear();peer.consumers.clear();
  r.peers.delete(peer);
+ sendRoster(r);
  r.revision=(r.revision||0)+1;
  if(r.recorder)r.recorder=null;
  sendRecordingState(r,'Participants changed; confirm consent again before recording');
@@ -171,7 +179,7 @@ wss.on('connection',ws=>{
  let joining = false;
  let socketClosed = false;
  const remoteAddress = ws._socket?.remoteAddress || 'unknown';
- const peer={ws,room:null,roomName:null,transports:new Map(),producers:new Map(),consumers:new Map()};
+ const peer={ws,memberId:crypto.randomUUID(),room:null,roomName:null,transports:new Map(),producers:new Map(),consumers:new Map()};
  ws.on('message',async raw=>{
   const now = Date.now();
   if (now - windowStart >= 10000) { windowStart = now; messageCount = 0; }
@@ -273,12 +281,14 @@ wss.on('connection',ws=>{
    if (selectedRoom.peers.size >= MAX_PEERS_PER_ROOM) throw Error('Room at capacity');
    peer.roomName=data.room;peer.name=name;peer.role=role;peer.section=['Soprano','Alto','Tenor','Bass','Other'].includes(data.section)?data.section:'Other';peer.room=selectedRoom;peer.room.peers.add(peer);
    selectedRoom.revision=(selectedRoom.revision||0)+1;
+   sendRoster(selectedRoom);
    if(selectedRoom.recorder)selectedRoom.recorder=null;
    sendRecordingState(selectedRoom,'Participants changed; confirm consent again before recording');
    reply(ws,id,{routerRtpCapabilities:peer.room.router.rtpCapabilities,existingProducers:[...peer.room.peers].filter(p=>p!==peer).flatMap(p=>[...p.producers.values()].map(x=>({producerId:x.id,name:p.name,section:p.section}))) });return;
    } finally { joining = false; }
   }
   if(!peer.room)throw Error('Join first');
+  if(action==='participants'){reply(ws,id,{participants:roomRoster(peer.room)});return;}
   if(action==='createTransport'){
    if(peer.transports.size >= 4)throw Error('Transport limit reached');
    const t=await peer.room.router.createWebRtcTransport({listenInfos:[{protocol:'udp',ip:'0.0.0.0',announcedAddress},{protocol:'tcp',ip:'0.0.0.0',announcedAddress}],enableUdp:true,enableTcp:true,preferUdp:true,initialAvailableOutgoingBitrate:300000});
