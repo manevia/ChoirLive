@@ -104,6 +104,13 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    c.on('participantList',({participants})=>{if(id===attempt.current&&mounted.current)setParticipants(participants);});
    c.on('cue',({message})=>{if(mounted.current)setLastCue(message);});
    c.on('error',error=>{if(id===attempt.current&&mounted.current)setStatus('Audio connection issue: '+String(error));});
+   c.on('mediaInterrupted',()=>{if(id===attempt.current&&mounted.current)setStatus('Audio transport interrupted. Waiting for network recovery…');});
+   c.on('mediaRestored',()=>{if(id===attempt.current&&mounted.current&&joined)setStatus('Audio transport restored — wear headphones');});
+   c.on('mediaFailed',()=>{
+    if(id!==attempt.current||!mounted.current)return;
+    disconnect(true);
+    scheduleReconnect();
+   });
    c.on('disconnected',()=>{
     if(id!==attempt.current||!mounted.current)return;
     disconnect(true);
