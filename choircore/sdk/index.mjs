@@ -13,6 +13,7 @@ export class ChoirCoreClient {
   this.subscriptions = new Set();
   this.queuedProducers = new Map();
   this.closed = false;
+  this.failedTransports = new Set();
  }
  on(event, cb) { this.listeners.set(event, cb); if(event==='recordingState'&&this.lastRecordingState)cb(this.lastRecordingState);return () => this.listeners.delete(event); }
  emit(event, data) { try { this.listeners.get(event)?.(data); } catch (error) { if (event !== 'error') this.listeners.get('error')?.(error); } }
@@ -73,6 +74,7 @@ export class ChoirCoreClient {
    if (role !== 'engineer') {
     const send = await this.call('createTransport');
     this.sendTransport = this.device.createSendTransport(send);
+   this.monitorTransport(this.sendTransport,'send');
     this.sendTransport.on('connect', ({dtlsParameters}, ok, fail) =>
      this.call('connectTransport', {transportId: send.id, dtlsParameters}).then(ok, fail));
     this.sendTransport.on('produce', ({kind, rtpParameters}, ok, fail) =>
@@ -80,6 +82,7 @@ export class ChoirCoreClient {
    }
    const recv = await this.call('createTransport');
    this.recvTransport = this.device.createRecvTransport(recv);
+   this.monitorTransport(this.recvTransport,'receive');
    this.recvTransport.on('connect', ({dtlsParameters}, ok, fail) =>
     this.call('connectTransport', {transportId: recv.id, dtlsParameters}).then(ok, fail));
    for (const p of joined.existingProducers) this.queuedProducers.set(p.producerId, p);
@@ -88,6 +91,20 @@ export class ChoirCoreClient {
    this.close();
    throw error;
   }
+ }
+ monitorTransport(transport,direction) {
+  transport.on('connectionstatechange',state=>{
+   if(this.closed)return;
+   if(state==='failed'&&!this.failedTransports.has(direction)){
+    this.failedTransports.add(direction);
+    this.emit('mediaFailed',{direction});
+   }else if(state==='disconnected'){
+    this.emit('mediaInterrupted',{direction});
+   }else if(state==='connected'){
+    this.failedTransports.delete(direction);
+    this.emit('mediaRestored',{direction});
+   }
+  });
  }
  call(action, data = {}) {
   if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.closed) return Promise.reject(new Error('Not connected to ChoirCore'));
