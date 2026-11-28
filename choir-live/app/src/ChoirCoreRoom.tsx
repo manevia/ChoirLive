@@ -31,6 +31,11 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  const audio=useRef<Map<string,HTMLAudioElement>>(new Map());
  const attempt=useRef(0);
  const mounted=useRef(true);
+ const reconnectTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ const reconnectAttempts=useRef(0);
+ const reconnectAllowed=useRef(false);
+ const joiningAgain=useRef(false);
+ const joinRef=useRef<()=>Promise<void>>(async()=>{});
 
  const clearAudio=()=>{
   audio.current.forEach(element=>{element.pause();element.srcObject=null;element.remove();});
@@ -38,20 +43,43 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
   setRemotes([]);
   setParticipants([]);
  };
- const disconnect=()=>{
+ const disconnect=(recovering=false)=>{
   // Invalidate asynchronous connects before tearing down.
   attempt.current++;
+  if(!recovering){
+   reconnectAllowed.current=false;reconnectAttempts.current=0;joiningAgain.current=false;
+   if(reconnectTimer.current!==null){clearTimeout(reconnectTimer.current);reconnectTimer.current=null;}
+  }
   client.current?.close();client.current=null;
   mic.current?.getTracks().forEach(track=>track.stop());mic.current=null;
   clearAudio();setJoined(false);setConnecting(false);setMuted(false);
  };
  const leave=()=>{disconnect();setStatus('Disconnected');};
+ const scheduleReconnect=()=>{
+  if(!mounted.current||!reconnectAllowed.current)return;
+  if(reconnectAttempts.current>=3){
+   reconnectAllowed.current=false;joiningAgain.current=false;
+   setStatus('Reconnection unsuccessful after three attempts. Select Join / Rejoin room to try again.');
+   return;
+  }
+  const delay=2000*2**reconnectAttempts.current;
+  reconnectAttempts.current++;
+  joiningAgain.current=true;
+  setStatus(`Connection interrupted. Rejoining in ${delay/1000} seconds (attempt ${reconnectAttempts.current}/3)…`);
+  if(reconnectTimer.current!==null)clearTimeout(reconnectTimer.current);
+  reconnectTimer.current=setTimeout(()=>{
+   reconnectTimer.current=null;
+   if(mounted.current&&reconnectAllowed.current)void joinRef.current();
+  },delay);
+ };
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;disconnect();}},[]);
 
  const join=async()=>{
   if(!name.trim()||!room.trim()||!secret){setStatus('Enter name, room and access code');return;}
   if(connecting||joined)return;
   setShowCheck(false);
+  if(!joiningAgain.current){reconnectAttempts.current=0;}
+  reconnectAllowed.current=true;
   const id=++attempt.current;
   setConnecting(true);setStatus('Connecting to ChoirCore…');
   const c=new ChoirCoreClient(import.meta.env.VITE_CHOIRCORE_URL||'ws://localhost:8090');
@@ -78,8 +106,8 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    c.on('error',error=>{if(id===attempt.current&&mounted.current)setStatus('Audio connection issue: '+String(error));});
    c.on('disconnected',()=>{
     if(id!==attempt.current||!mounted.current)return;
-    disconnect();
-    setStatus('Connection lost. Select Rejoin room to reconnect.');
+    disconnect(true);
+    scheduleReconnect();
    });
    await c.connect({room:room.trim(),name:name.trim(),secret,role,section});
    if(id!==attempt.current)throw new Error('Join canceled');
@@ -91,13 +119,20 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    setStatus('Microphone ready. Connecting media transport…');
    await c.publish(stream.getAudioTracks()[0],section);
    if(id!==attempt.current)throw new Error('Join canceled');
+   reconnectAttempts.current=0;joiningAgain.current=false;
    setJoined(true);setConnecting(false);setStatus('Connected — wear headphones');
   }catch(error){
    stream?.getTracks().forEach(track=>track.stop());
    c.close();
-   if(id===attempt.current&&mounted.current){disconnect();setStatus('Connection failed: '+String(error));}
+   if(id===attempt.current&&mounted.current){
+    const retry=joiningAgain.current&&reconnectAllowed.current&&!/Unauthorized|expired|ended|not started|activation|capacity/i.test(String(error));
+    disconnect(retry);
+    if(retry)scheduleReconnect();
+    else setStatus('Connection failed: '+String(error));
+   }
   }
  };
+ joinRef.current=join;
  useEffect(()=>{
   if(!joined)return;
   let active=true;
