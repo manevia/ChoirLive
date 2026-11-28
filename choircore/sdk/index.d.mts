@@ -1,10 +1,12 @@
-export type ChoirCoreEvent = 'track' | 'trackClosed' | 'reaction' | 'recordingState' | 'cue' | 'disconnected' | 'error';
+export type ChoirCoreEvent = 'track' | 'trackClosed' | 'reaction' | 'participantList' | 'recordingState' | 'cue' | 'disconnected' | 'error';
 export type ChoirCoreTrackInfo = {
   track: MediaStreamTrack;
   producerId: string;
   name: string;
   section: string;
 };
+export type ChoirCoreParticipant = {id:string;name:string;role:'singer'|'conductor'|'engineer';section:string};
+export type ChoirCoreParticipantList = {participants:ChoirCoreParticipant[]};
 export type ChoirCoreReaction = {emoji:string;from:string;role:string};
 export type ChoirCoreRecordingState = {active:boolean;by:string;own:boolean;reason:string;revision:number};
 export type ChoirCoreTrackClosed = { producerId: string };
@@ -20,6 +22,7 @@ export declare class ChoirCoreClient {
   on(event: 'track', cb: (event: ChoirCoreTrackInfo) => void): () => void;
   on(event: 'trackClosed', cb: (event: ChoirCoreTrackClosed) => void): () => void;
   on(event: 'reaction', cb: (event: ChoirCoreReaction) => void): () => void;
+  on(event: 'participantList', cb: (event: ChoirCoreParticipantList) => void): () => void;
   on(event: 'recordingState', cb: (event: ChoirCoreRecordingState) => void): () => void;
   on(event: 'cue', cb: (event: { message: string }) => void): () => void;
   on(event: 'disconnected', cb: () => void): () => void;
