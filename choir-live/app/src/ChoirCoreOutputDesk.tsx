@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChoirCoreClient } from '../../../choircore/sdk/index.mjs';
+import { networkQuality } from '../../../choircore/sdk/networkQuality.mjs';
+import type {ChoirCoreNetworkStats} from '../../../choircore/sdk/networkQuality.mjs';
 import './ChoirRoom.css';
 import type {Invitation} from './sessionInvitations';
 import RehearsalRecorder from './RehearsalRecorder';
@@ -16,6 +18,7 @@ export default function ChoirCoreOutputDesk({invitation}:{invitation?:Invitation
  const [name,setName] = useState('Sound Engineer');
  const [secret,setSecret] = useState(invitation?.token||'');
  const [status,setStatus] = useState('Disconnected');
+ const [network,setNetwork] = useState('Network measurements pending');
  const [connected,setConnected] = useState(false);
  const [connecting,setConnecting] = useState(false);
  const joining = useRef(false);
@@ -51,9 +54,25 @@ export default function ChoirCoreOutputDesk({invitation}:{invitation?:Invitation
   if(output.current){output.current.pause();output.current.srcObject=null;}
   void context.current?.close();context.current=null;
   destination.current=null;main.current=null;limiter.current=null;buses.current.clear();
-  setConnected(false);setConnecting(false);joining.current=false;setStatus(reason);
+  setConnected(false);setConnecting(false);joining.current=false;setStatus(reason);setNetwork('Network measurements pending');
  };
  useEffect(()=>()=>{stop();},[]);
+ useEffect(()=>{
+  if(!connected)return;
+  let active=true;
+  let previous:ChoirCoreNetworkStats|null=null;
+  const measure=async()=>{
+   try{
+    const stats=await client.current?.getNetworkStats();
+    if(!stats||!active)return;
+    const report=networkQuality(previous,stats);
+    previous=stats;
+    setNetwork(`Quality: ${report.level.toUpperCase()} · RTT: ${report.roundTripMs===null?'unavailable':report.roundTripMs+' ms'} · jitter: ${report.jitterMs===null?'unavailable':report.jitterMs+' ms'} · interval packet loss: ${report.lossPercent===null?'collecting':report.lossPercent.toFixed(1)+'%'} · ${report.advice}`);
+   }catch{if(active)setNetwork('Network measurements unavailable');}
+  };
+  void measure();const timer=setInterval(()=>void measure(),5000);
+  return()=>{active=false;clearInterval(timer);};
+ },[connected]);
 
  const refreshDevices = async () => {
   try{
@@ -146,6 +165,7 @@ export default function ChoirCoreOutputDesk({invitation}:{invitation?:Invitation
       <label>Output device<select value={selectedDevice} onChange={e=>void selectDevice(e.target.value)}><option value="">Default system output</option>{devices.map(d=><option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}</select></label>
       <p className="choir-hint">Connect the receiving computer to your USB audio interface, then feed the interface output into a mixer. Keep room microphones away from PA speakers to prevent feedback.</p>
       <p className="choir-hint">This is a browser-side mix of remotely received voices, not a server-generated master recording.</p>
+      <p className="choir-hint" role="status">{network}</p>
      </div>
     </div>
    </div>}
