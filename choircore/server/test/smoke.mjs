@@ -75,6 +75,13 @@ try {
  const deskInvite=await connect(origin);
  const deskJoin=await request(deskInvite,102,'join',{room:created.data.room,name:'Sound Engineer',secret:created.data.invitations.engineer,role:'engineer'});
  assert.ok(deskJoin.data?.routerRtpCapabilities);
+ const roster=await request(invitee,106,'participants');
+ assert.deepEqual(roster.data.participants.map(p=>p.role).sort(),['engineer','singer']);
+ assert.ok(roster.data.participants.every(p=>typeof p.id==='string'&&p.name&&p.section));
+ deskInvite.close();
+ await new Promise(resolve=>deskInvite.once('close',resolve));
+ const afterLeave=await request(invitee,107,'participants');
+ assert.equal(afterLeave.data.participants.length,1,'Leaving must remove engineer from attendance');
  const ended=await request(host,103,'endSession',{room:created.data.room,managerToken:created.data.managerToken});
  assert.equal(ended.data.ok,true);
  const afterEnd=await connect(origin);
