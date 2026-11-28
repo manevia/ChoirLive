@@ -7,6 +7,7 @@ import RehearsalReactions from './RehearsalReactions';
 import RehearsalRecorder,{RecordingNotice} from './RehearsalRecorder';
 
 type Remote = {producerId:string;name:string;section:string};
+type Participant = {id:string;name:string;role:'singer'|'conductor'|'engineer';section:string};
 const sections=['Soprano','Alto','Tenor','Bass','Other'];
 
 export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
@@ -23,6 +24,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  const [cue,setCue]=useState('');
  const [lastCue,setLastCue]=useState('');
  const [remotes,setRemotes]=useState<Remote[]>([]);
+ const [participants,setParticipants]=useState<Participant[]>([]);
  const [network,setNetwork]=useState('Network measurements pending');
  const client=useRef<ChoirCoreClient|null>(null);
  const mic=useRef<MediaStream|null>(null);
@@ -34,6 +36,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
   audio.current.forEach(element=>{element.pause();element.srcObject=null;element.remove();});
   audio.current.clear();
   setRemotes([]);
+  setParticipants([]);
  };
  const disconnect=()=>{
   // Invalidate asynchronous connects before tearing down.
@@ -70,6 +73,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
     element?.pause();element?.remove();audio.current.delete(producerId);
     if(mounted.current)setRemotes(current=>current.filter(x=>x.producerId!==producerId));
    });
+   c.on('participantList',({participants})=>{if(id===attempt.current&&mounted.current)setParticipants(participants);});
    c.on('cue',({message})=>{if(mounted.current)setLastCue(message);});
    c.on('error',error=>{if(id===attempt.current&&mounted.current)setStatus('Audio connection issue: '+String(error));});
    c.on('disconnected',()=>{
@@ -131,8 +135,9 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    <button disabled={connecting} onClick={()=>setShowCheck(x=>!x)}>{showCheck?'Close microphone check':'Check microphone levels'}</button>
    <p className="choir-hint">Joining enables your microphone. You can check microphone levels before joining. If a network disconnect occurs, use Rejoin room.</p>
   </div>:<div className="choir-panel">
-   <h3>Connected singers ({remotes.length})</h3>
-   {remotes.map(participant=><p key={participant.producerId}>{participant.name} — {participant.section}</p>)}
+   <h3>Rehearsal attendance ({participants.length})</h3>
+   {participants.map(participant=><p key={participant.id}>{participant.name} — {participant.role==='engineer'?'Sound engineer':participant.role==='conductor'?'Conductor':participant.section}</p>)}
+   <p className="choir-hint">Attendance includes connected participants who have not yet activated a microphone. Receiving {remotes.length} audio track(s).</p>
    <div className="choir-actions"><button onClick={()=>{mic.current?.getAudioTracks().forEach(t=>t.enabled=muted);setMuted(!muted);}}>{muted?'Unmute microphone':'Mute microphone'}</button>
    <button onClick={()=>audio.current.forEach(element=>void element.play().catch(()=>setStatus('Browser blocked audio playback')))}>Enable playback</button>
    <button onClick={leave}>Leave room</button></div>
