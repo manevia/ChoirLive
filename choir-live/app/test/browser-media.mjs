@@ -90,6 +90,35 @@ try{
   if(await ui.getByRole('heading',{name:'Microphone level check'}).count())throw Error('Unexpected audio check panel');
   if(await ui.getByRole('button',{name:'Start recording',exact:true}).count())throw Error('Recording control visible before role was authenticated');
  }
+ // Exercise the actual singer page's automatic recovery after an unexpected
+ // signaling disconnect, rather than testing just the retry policy in isolation.
+ const recovery=await browser.newPage();
+ await recovery.addInitScript(()=>{
+  const NativeWebSocket=window.WebSocket;
+  window.WebSocket=class extends NativeWebSocket {
+   constructor(...args){super(...args);(window.__testSockets??=[]).push(this);}
+  };
+ });
+ await recovery.goto(base+'/?view=singer');
+ await recovery.getByLabel('Your name').fill('Recovery Singer');
+ await recovery.getByLabel('Room').fill('RECOVERY');
+ await recovery.getByLabel('Access code').fill(codeSinger);
+ await recovery.getByRole('button',{name:'Join / Rejoin room'}).click();
+ await recovery.getByText('Connected — wear headphones').waitFor({timeout:20000});
+ await recovery.evaluate(()=>{
+  const sockets=window.__testSockets||[];
+  const live=sockets.findLast(socket=>socket.readyState===WebSocket.OPEN);
+  if(!live)throw Error('Could not locate the singer signaling socket');
+  live.close(1001,'Test interruption');
+ });
+ await recovery.getByText(/Rejoining in 2 seconds/).waitFor({timeout:7000});
+ await recovery.getByText('Connected — wear headphones').waitFor({timeout:20000});
+ await recovery.getByRole('button',{name:'Leave room'}).click();
+ await recovery.getByText('Disconnected',{exact:true}).last().waitFor({timeout:5000});
+ await sleep(2400);
+ if(await recovery.getByText('Connected — wear headphones').count())throw Error('Manual leave triggered unwanted reconnection');
+ await recovery.close();
+ console.log('SIGNALING RECONNECT PASS: forced disconnect recovered; manual leave remained final');
  await ui.goto(base+'/?view=audio');
  await ui.getByRole('heading',{name:'Microphone level check',exact:true}).waitFor({timeout:15000});
  if(await ui.getByRole('button',{name:'Start recording',exact:true}).count())throw Error('Public audio check can record');
