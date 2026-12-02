@@ -98,6 +98,8 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
   if(!joined||!track){
    setAudioMode(mode);setModeNotice('');return;
   }
+  // Reflect the selection promptly while processing; roll back on failure.
+  setAudioMode(mode);
   setChangingMode(true);
   try{
    try{
@@ -135,7 +137,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
       ?'Speakerphone protection requested. Lower the speaker volume if you still hear echo.'
       :'High-fidelity choir mode enabled. Headphones are strongly recommended.');
   }catch(error){
-   if(mounted.current)setModeNotice('Microphone mode could not be changed. Your existing audio remains active. '+String(error));
+   if(mounted.current){setAudioMode(audioMode);setModeNotice('Microphone mode could not be changed. Your existing audio remains active. '+String(error));}
   }finally{if(mounted.current)setChangingMode(false);}
  };
  const join=async()=>{
