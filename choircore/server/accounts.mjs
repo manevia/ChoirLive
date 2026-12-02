@@ -29,7 +29,9 @@ export function createAccounts(path=process.env.CHOIRCORE_ACCOUNT_DB||':memory:'
  CREATE INDEX IF NOT EXISTS account_sessions_expiry ON account_sessions(expires_at);
  CREATE TABLE IF NOT EXISTS rehearsals(room TEXT PRIMARY KEY,workspace_id TEXT REFERENCES workspaces(id),title TEXT NOT NULL,created_at INTEGER NOT NULL,starts_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,ended_at INTEGER,status TEXT NOT NULL DEFAULT 'open',manager_hash TEXT NOT NULL,role_hashes TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS rehearsals_workspace ON rehearsals(workspace_id,created_at DESC);
- CREATE INDEX IF NOT EXISTS rehearsals_expiry ON rehearsals(status,expires_at);`);
+ CREATE INDEX IF NOT EXISTS rehearsals_expiry ON rehearsals(status,expires_at);
+ CREATE TABLE IF NOT EXISTS workspace_activation_links(token_hash TEXT PRIMARY KEY,workspace_id TEXT NOT NULL REFERENCES workspaces(id),expires_at INTEGER NOT NULL,consumed_at INTEGER);
+ CREATE INDEX IF NOT EXISTS activation_link_expiry ON workspace_activation_links(expires_at);`);
  const accountByEmail=db.prepare('SELECT * FROM accounts WHERE email=?');
  const workspaceByOwner=db.prepare('SELECT id,name,active FROM workspaces WHERE owner_id=?');
  const readSession=db.prepare('SELECT a.id,a.email,w.id AS workspaceId,w.name AS workspaceName,w.active FROM account_sessions s JOIN accounts a ON a.id=s.account_id JOIN workspaces w ON w.owner_id=a.id WHERE s.token_hash=? AND s.expires_at>?');
@@ -74,6 +76,39 @@ export function createAccounts(path=process.env.CHOIRCORE_ACCOUNT_DB||':memory:'
    return row?{...row,active:!!row.active}:null;
   },
   logout(value){if(typeof value==='string'&&keyPattern.test(value))db.prepare('DELETE FROM account_sessions WHERE token_hash=?').run(hash(value));},
+  createActivationLink(workspaceId,ttlMs=24*60*60*1000){
+   if(typeof workspaceId!=='string'||!/^[0-9a-f-]{36}$/.test(workspaceId))throw Error('Enter a workspace ID');
+   if(!Number.isSafeInteger(ttlMs)||ttlMs<60000||ttlMs>7*86400000)throw Error('Invalid activation link lifetime');
+   const workspace=db.prepare('SELECT active FROM workspaces WHERE id=?').get(workspaceId);
+   if(!workspace)throw Error('Workspace not found');
+   if(workspace.active)throw Error('Workspace is already active');
+   const plain=token(),expiresAt=Date.now()+ttlMs;
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    // Issuing another link revokes older outstanding links for this workspace.
+    db.prepare('DELETE FROM workspace_activation_links WHERE workspace_id=?').run(workspaceId);
+    db.prepare('INSERT INTO workspace_activation_links VALUES(?,?,?,NULL)').run(hash(plain),workspaceId,expiresAt);
+    db.exec('COMMIT');
+   }catch(error){db.exec('ROLLBACK');throw error;}
+   return {token:plain,expiresAt};
+  },
+  activateWithLink(authToken,plain){
+   const owner=this.authenticate(authToken);
+   if(!owner)throw Error('Sign in as the choir workspace owner to activate');
+   if(typeof plain!=='string'||!keyPattern.test(plain))throw Error('Invalid activation invitation');
+   const now=Date.now();
+   db.exec('BEGIN IMMEDIATE');
+   try{
+    const link=db.prepare('SELECT workspace_id,expires_at,consumed_at FROM workspace_activation_links WHERE token_hash=?').get(hash(plain));
+    if(!link||link.consumed_at!==null||link.expires_at<=now||link.workspace_id!==owner.workspaceId)throw Error('Activation link is invalid, expired, or belongs to another choir');
+    const activated=db.prepare('UPDATE workspaces SET active=1 WHERE id=? AND active=0').run(owner.workspaceId).changes;
+    if(activated!==1)throw Error('Workspace is already active');
+    const consumed=db.prepare('UPDATE workspace_activation_links SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL').run(now,hash(plain)).changes;
+    if(consumed!==1)throw Error('Activation link has already been used');
+    db.exec('COMMIT');
+    return {workspaceId:owner.workspaceId,active:true};
+   }catch(error){db.exec('ROLLBACK');throw error;}
+  },
   approve(workspaceId){
    if(typeof workspaceId!=='string'||! /^[0-9a-f-]{36}$/.test(workspaceId))throw Error('Enter a workspace ID');
    return db.prepare('UPDATE workspaces SET active=1 WHERE id=?').run(workspaceId).changes===1;
