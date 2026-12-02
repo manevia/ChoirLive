@@ -51,7 +51,7 @@ export default function SessionManager(){
   try{await fn();}catch(e){setStatus(String(e));}finally{setBusy(false);}
  };
  useEffect(()=>{
-  if(!account||account.active||!activationInvite||account.workspaceId!==activationInvite.workspaceId)return;
+  if(busy||!account||account.active||!activationInvite||account.workspaceId!==activationInvite.workspaceId)return;
   if(redeemed.current===activationInvite.token)return;
   redeemed.current=activationInvite.token;
   void perform(async()=>{
@@ -63,7 +63,7 @@ export default function SessionManager(){
    setActivationInvite(null);
    setStatus('Workspace activated securely. You can now create rehearsal sessions.');
   });
- },[account,activationInvite]);
+ },[account,activationInvite,busy]);
  const signIn=()=>perform(async()=>{
   const result=await sessionRequest<Login>(mode==='register'?'registerAccount':'loginAccount',{email,password,workspaceName});
   setAccount(result);setPassword('');setSelected(null);await update(result.authToken);
