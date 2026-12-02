@@ -8,6 +8,14 @@ This is an independent mediasoup-based audio relay and is **not** a zero-latency
 - Real-time media: direct inbound **UDP 40000–40100** (and optionally TCP 40000–40100) to the ChoirCore VPS public address. These are **not HTTP traffic**; do not send them through a normal Cloudflare proxy.
 - The media server should run on a host with a publicly reachable IPv4 address and UDP support. A domain name alone or a Coolify dashboard account does not supply a media host.
 
+## Choir workspace activation (link-based)
+- Registration creates an **inactive** choir workspace; sign-in alone does not authorize its owner to host rehearsals.
+- A trusted platform administrator verifies the organization's ownership and any applicable subscription **outside the application**, then opens ChoirLive's **Platform administrator · Issue activation link** section. Using the existing privately held platform authorization code and the new workspace ID, the administrator generates a **single-use 24-hour** activation link.
+- Send the activation link privately to that choir's registered owner. The owner opens it and signs in. The application automatically redeems the link only for the matching authenticated workspace and clears the activation secret from the browser URL after success. An activated workspace remains activated on subsequent logins without another code.
+- Generating another invitation immediately invalidates any outstanding link for that workspace. Expired, used and cross-workspace links are rejected; only a hash of each secret is stored in SQLite.
+- Administrators must never send the global `CHOIRCORE_ADMIN_CODE` to choir owners, enter it in shared chats or include it in invitation URLs. **Do not automatically approve arbitrary public registrations:** verified identity and any billing entitlements still require a trusted approval process.
+- The link API requires a new ChoirCore backend image and the frontend UI update. Plan a controlled maintenance window for any ChoirCore redeployment because it interrupts active WebRTC connections. Preserve the persistent `CHOIRCORE_ACCOUNT_DB` and its backups across deployment.
+
 ## 1. Host preparation (Ubuntu 24.04)
 Before changing the server, inspect its current workload and port usage using the read-only inventory from the repository root: `bash scripts/host-readiness.sh`. If CNTE or another production service already operates on the proposed host, stop and review isolation, spare CPU and memory, backups, and UDP media port conflicts. Do not reboot or restart unrelated containers to accommodate ChoirLive.
 
