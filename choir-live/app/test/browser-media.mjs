@@ -135,7 +135,7 @@ try{
   const sockets=window.__testSockets||[];
   const live=sockets.findLast(socket=>socket.readyState===WebSocket.OPEN);
   if(!live)throw Error('Could not locate the singer signaling socket');
-  live.close(1001,'Test interruption');
+  live.close(1000,'Test interruption');
  });
  await recovery.getByText(/Rejoining in 2 seconds/).waitFor({timeout:7000});
  await recovery.getByText('Connected — wear headphones').waitFor({timeout:20000});
