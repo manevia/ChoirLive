@@ -121,7 +121,16 @@ try{
  await recovery.goto(base+'/?view=singer#'+fragment);
  await recovery.getByLabel('Your name').fill('Recovery Singer');
  await recovery.getByRole('button',{name:'Join / Rejoin room'}).click();
- await recovery.getByText('Connected — wear headphones').waitFor({timeout:20000});
+ try { await recovery.getByText('Connected — wear headphones').waitFor({timeout:20000}); }
+ catch(error){
+  const diagnostic=await recovery.evaluate(()=>({
+   heading:document.querySelector('h2')?.textContent,
+   status:document.querySelector('.choir-status')?.textContent,
+   body:document.body.innerText.slice(-1300),
+   signalingUrls:(window.__testSockets||[]).map(ws=>({url:ws.url,state:ws.readyState}))
+  }));
+  throw Error('Singer connection did not establish: '+JSON.stringify(diagnostic)+'; '+String(error));
+ }
  await recovery.evaluate(()=>{
   const sockets=window.__testSockets||[];
   const live=sockets.findLast(socket=>socket.readyState===WebSocket.OPEN);
