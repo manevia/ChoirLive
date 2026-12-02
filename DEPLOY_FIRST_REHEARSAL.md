@@ -9,6 +9,9 @@ This is an independent mediasoup-based audio relay and is **not** a zero-latency
 - The media server should run on a host with a publicly reachable IPv4 address and UDP support. A domain name alone or a Coolify dashboard account does not supply a media host.
 
 ## 1. Host preparation (Ubuntu 24.04)
+Before changing the server, inspect its current workload and port usage using the read-only inventory from the repository root: `bash scripts/host-readiness.sh`. If CNTE or another production service already operates on the proposed host, stop and review isolation, spare CPU and memory, backups, and UDP media port conflicts. Do not reboot or restart unrelated containers to accommodate ChoirLive.
+
+
 Install Docker Engine and the Docker Compose plugin using Docker's official instructions. Confirm the machine owns the IPv4 address you will announce. Allow TCP 22 only for your administration, TCP 80/443 for your TLS proxy, and the media ranges required above. Restrict 8090 to localhost or to the private reverse proxy; do not expose it openly.
 
 ## 2. Secrets and environment
@@ -74,6 +77,7 @@ Use headphones on both devices and different Internet connections.
 
 ## Interrupted-session recovery
 - ChoirCore now closes stale media transports when signaling unexpectedly disconnects.
-- On a singer's device, the rehearsal screen releases its microphone and remote playback tracks, displays a connection-lost message, and offers **Join / Rejoin room**. Reconnecting is a deliberate user action, not an automatic retry that might capture audio without awareness.
+- On a singer's or conductor's device, the rehearsal screen releases microphone and remote playback tracks after an unexpected disconnect, then attempts automatic reconnection after **2, 4, and 8 seconds**, with a maximum of three retries. Users can cancel by selecting **Leave room**; an intentional leave never reconnects. Successful reconnection reopens the microphone after the browser permits it. Make the auto-rejoin policy clear to participants before rehearsal because microphone capture can resume automatically.
+- Expired invitations, authorization failures, and certain session errors are not automatically retried. A failed series of attempts requires the participant to select **Join / Rejoin room**.
 - On the sound engineer's device, a signaling failure closes the active local receiving session and stops any browser recording. The browser attempts to download the recorded material captured so far. Verify the download before closing the tab.
 - These safeguards require live browser and network-interruption testing; passing the CI checks does not guarantee recording recovery after browser crashes or device power loss.
