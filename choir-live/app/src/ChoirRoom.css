@@ -3,3 +3,10 @@
 .choir-app[id]{scroll-margin-top:90px}.choir-app button:disabled{opacity:.45;cursor:not-allowed}.choir-app a:hover{text-decoration:underline}
 
 .choir-page-header{display:flex;align-items:center;gap:12px;background:#0b1a2c;padding:18px 24px;font-weight:700;flex-wrap:wrap}.choir-page-header img{width:38px;height:38px}.choir-page-header a:last-child{margin-left:auto;color:#63d6ed}.choir-check-toggle{max-width:1120px;margin:20px auto;padding:0 20px}.choir-check-toggle button{background:#135945;color:#fff;border-radius:10px;padding:10px 16px}.choir-panel input:not([type=checkbox]):not([type=range]),.choir-panel select{width:100%;border:1px solid #48627a;background:#0c1a2d;color:#fff;border-radius:10px;padding:12px}.choir-panel .choir-consent{flex-direction:row;align-items:flex-start;gap:12px}.choir-consent input{width:20px;height:20px;flex-shrink:0;accent-color:#31acc5}.choir-reactions{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.choir-reactions button{font-size:24px;padding:8px 12px}.choir-reaction-feed{max-height:160px;overflow-y:auto}.choir-recording-alert{color:#ffb8b8!important;background:#592937;padding:12px;border-radius:10px;margin:12px 0}
+
+.choir-audio-modes{margin:20px 0 12px;border:1px solid #31516b;border-radius:14px;padding:16px 18px;background:#0b1a2c}
+.choir-audio-modes legend{font-weight:700;padding:0 8px;color:#eaf5ff}
+.choir-audio-modes label{display:inline-flex;align-items:center;gap:9px;margin:8px 18px 10px 0;color:#eaf5ff;cursor:pointer}
+.choir-audio-modes input[type=radio]{accent-color:#31acc5;width:18px;height:18px}
+.choir-audio-modes:disabled{opacity:.65}
+.choir-audio-modes .choir-hint{margin:8px 0 4px}
