@@ -98,6 +98,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Validate read-only host readiness audit
+        run: |
+          bash -n scripts/host-readiness.sh
+          bash scripts/host-readiness.sh
       - name: Verify deployment configuration using disposable CI values
         env:
           NODE_ENV: production
