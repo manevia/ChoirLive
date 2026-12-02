@@ -35,6 +35,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  const audio=useRef<Map<string,HTMLAudioElement>>(new Map());
  const attempt=useRef(0);
  const mounted=useRef(true);
+ const joinedRef=useRef(false);
  const reconnectTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const reconnectAttempts=useRef(0);
  const reconnectAllowed=useRef(false);
@@ -56,6 +57,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
   }
   client.current?.close();client.current=null;
   mic.current?.getTracks().forEach(track=>track.stop());mic.current=null;
+  joinedRef.current=false;
   clearAudio();setJoined(false);setConnecting(false);setMuted(false);
   setQuality('unknown');setNetwork('Network measurements pending');
  };
@@ -110,7 +112,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    c.on('cue',({message})=>{if(mounted.current)setLastCue(message);});
    c.on('error',error=>{if(id===attempt.current&&mounted.current)setStatus('Audio connection issue: '+String(error));});
    c.on('mediaInterrupted',()=>{if(id===attempt.current&&mounted.current)setStatus('Audio transport interrupted. Waiting for network recovery…');});
-   c.on('mediaRestored',()=>{if(id===attempt.current&&mounted.current)setStatus('Audio transport restored — wear headphones');});
+   c.on('mediaRestored',()=>{if(id===attempt.current&&mounted.current&&joinedRef.current)setStatus('Connected — wear headphones');});
    c.on('mediaFailed',()=>{
     if(id!==attempt.current||!mounted.current)return;
     disconnect(true);
@@ -132,6 +134,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    await c.publish(stream.getAudioTracks()[0],section);
    if(id!==attempt.current)throw new Error('Join canceled');
    reconnectAttempts.current=0;joiningAgain.current=false;
+   joinedRef.current=true;
    setJoined(true);setConnecting(false);setStatus('Connected — wear headphones');
   }catch(error){
    stream?.getTracks().forEach(track=>track.stop());
