@@ -113,6 +113,9 @@ try{
  if(!activation?.token)throw Error('No one-use activation link returned');
  const activationHash=new URLSearchParams({activate:activation.token,workspace:workspaceId}).toString();
  await ownerPage.goto(base+'/?view=workspace#'+activationHash);
+ // A fragment-only navigation preserves SPA state; reload to simulate the
+ // choir owner opening the activation link in a fresh browser session.
+ await ownerPage.reload();
  await ownerPage.getByLabel('Email').fill('activation-owner@example.test');
  await ownerPage.getByLabel('Password').fill('disposable-activation-owner-password');
  await ownerPage.getByRole('button',{name:'Sign in',exact:true}).click();
