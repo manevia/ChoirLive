@@ -41,6 +41,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  const [quality,setQuality]=useState('unknown');
  const client=useRef<ChoirCoreClient|null>(null);
  const mic=useRef<MediaStream|null>(null);
+ const producer=useRef<{replaceTrack:(options:{track:MediaStreamTrack})=>Promise<void>}|null>(null);
  const audio=useRef<Map<string,HTMLAudioElement>>(new Map());
  const attempt=useRef(0);
  const mounted=useRef(true);
@@ -65,6 +66,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    if(reconnectTimer.current!==null){clearTimeout(reconnectTimer.current);reconnectTimer.current=null;}
   }
   client.current?.close();client.current=null;
+  producer.current=null;
   mic.current?.getTracks().forEach(track=>track.stop());mic.current=null;
   joinedRef.current=false;
   clearAudio();setJoined(false);setConnecting(false);setMuted(false);
@@ -98,21 +100,42 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
   }
   setChangingMode(true);
   try{
-   await track.applyConstraints(microphoneProcessing(mode));
-   if(!mounted.current)return;
+   try{
+    await track.applyConstraints(microphoneProcessing(mode));
+   }catch{
+    // Some browsers cannot reconfigure echo cancellation on an active track.
+    // Replace just the outgoing producer track; keep the rehearsal, other
+    // participants and incoming streams connected.
+    const originalStream=mic.current;
+    const activeProducer=producer.current;
+    if(!activeProducer||!originalStream||!navigator.mediaDevices?.getUserMedia)throw Error('Microphone track replacement unavailable');
+    const nextStream=await navigator.mediaDevices.getUserMedia({audio:microphoneProcessing(mode),video:false});
+    const nextTrack=nextStream.getAudioTracks()[0];
+    try{
+     if(!mounted.current||!joinedRef.current||mic.current!==originalStream)throw Error('Rehearsal changed during audio mode switch');
+     nextTrack.enabled=track.enabled;
+     await activeProducer.replaceTrack({track:nextTrack});
+     mic.current=nextStream;
+     originalStream.getTracks().forEach(old=>old.stop());
+    }catch(error){
+     nextStream.getTracks().forEach(t=>t.stop());
+     throw error;
+    }
+   }
+   if(!mounted.current||!joinedRef.current)return;
    setAudioMode(mode);
-   const settings=track.getSettings();
+   const settings=mic.current?.getAudioTracks()[0]?.getSettings();
    const wanted=mode==='speakerphone';
-   const supported=['echoCancellation','noiseSuppression','autoGainControl'].filter(key=>
-    typeof settings[key as keyof MediaTrackSettings]==='boolean');
-   const disagree=supported.filter(key=>settings[key as keyof MediaTrackSettings]!==wanted);
+   const supported=(['echoCancellation','noiseSuppression','autoGainControl'] as const).filter(key=>
+    typeof settings?.[key]==='boolean');
+   const disagree=supported.filter(key=>settings?.[key]!==wanted);
    setModeNotice(disagree.length
     ?'Mode requested, but this browser did not confirm all processing settings. Use headphones to prevent echo.'
     :mode==='speakerphone'
       ?'Speakerphone protection requested. Lower the speaker volume if you still hear echo.'
       :'High-fidelity choir mode enabled. Headphones are strongly recommended.');
   }catch(error){
-   if(mounted.current)setModeNotice('Could not change microphone processing on this device. Leave and rejoin to try the selected mode. '+String(error));
+   if(mounted.current)setModeNotice('Microphone mode could not be changed. Your existing audio remains active. '+String(error));
   }finally{if(mounted.current)setChangingMode(false);}
  };
  const join=async()=>{
@@ -165,8 +188,9 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    if(id!==attempt.current)throw new Error('Join canceled');
    mic.current=stream;
    setStatus('Microphone ready. Connecting media transport…');
-   await c.publish(stream.getAudioTracks()[0],section);
-   if(id!==attempt.current)throw new Error('Join canceled');
+   const outgoing=await c.publish(stream.getAudioTracks()[0],section);
+   if(id!==attempt.current){outgoing.close();throw new Error('Join canceled');}
+   producer.current=outgoing;
    reconnectAttempts.current=0;joiningAgain.current=false;
    joinedRef.current=true;
    setJoined(true);setConnecting(false);setStatus('Connected — wear headphones');
