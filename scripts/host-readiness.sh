@@ -26,8 +26,8 @@ fi
 printf '\nUDP ports currently bound within ChoirCore planned 40000-40100 range:\n'
 if command -v ss >/dev/null; then
  ss -H -lun 2>/dev/null | awk '{
-   addr=$5; sub(/.*:/,"",addr);
-   if (addr ~ /^[0-9]+$/ && addr>=40000 && addr<=40100) print $5
+   addr=$4; sub(/.*:/,"",addr);
+   if (addr ~ /^[0-9]+$/ && addr>=40000 && addr<=40100) print $4
  }' || true
 fi
 printf '\nFirewall summary (does not demonstrate provider firewall or Internet reachability):\n'
