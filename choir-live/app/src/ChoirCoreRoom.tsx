@@ -188,7 +188,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    if(id!==attempt.current)throw new Error('Join canceled');
    mic.current=stream;
    setStatus('Microphone ready. Connecting media transport…');
-   const outgoing=await c.publish(stream.getAudioTracks()[0],section);
+   const outgoing=await c.publish(stream.getAudioTracks()[0],section) as {replaceTrack:(options:{track:MediaStreamTrack})=>Promise<void>;close:()=>void};
    if(id!==attempt.current){outgoing.close();throw new Error('Join canceled');}
    producer.current=outgoing;
    reconnectAttempts.current=0;joiningAgain.current=false;
