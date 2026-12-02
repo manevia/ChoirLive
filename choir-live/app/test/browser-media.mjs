@@ -119,6 +119,11 @@ try{
  },{url:wsUrl,code:'integration-conductor-secret-456'});
  const fragment=new URLSearchParams({room:invite.room,role:'singer',invite:invite.token});
  await recovery.goto(base+'/?view=singer#'+fragment);
+ await recovery.getByRole('radio',{name:/Speakerphone/}).waitFor({timeout:10000});
+ if(!await recovery.getByRole('radio',{name:/Speakerphone/}).isChecked())throw Error('Speakerphone must be the default audio mode');
+ await recovery.getByRole('radio',{name:/Choir \/ headphones/}).check();
+ if(!await recovery.getByRole('radio',{name:/Choir \/ headphones/}).isChecked())throw Error('High-fidelity mode could not be selected before joining');
+ await recovery.getByRole('radio',{name:/Speakerphone/}).check();
  await recovery.getByLabel('Your name').fill('Recovery Singer');
  await recovery.getByRole('button',{name:'Join / Rejoin room'}).click();
  try { await recovery.getByText('Connected — wear headphones').waitFor({timeout:20000}); }
@@ -131,6 +136,10 @@ try{
   }));
   throw Error('Singer connection did not establish: '+JSON.stringify(diagnostic)+'; '+String(error));
  }
+ // Exercise changing microphone constraints while the singer remains connected.
+ await recovery.getByRole('radio',{name:/Choir \/ headphones/}).check();
+ await recovery.getByRole('radio',{name:/Speakerphone/}).check();
+ if(!await recovery.getByRole('radio',{name:/Speakerphone/}).isChecked())throw Error('Speakerphone mode did not recover after live mode changes');
  await recovery.evaluate(()=>{
   const sockets=window.__testSockets||[];
   const live=sockets.findLast(socket=>socket.readyState===WebSocket.OPEN);
