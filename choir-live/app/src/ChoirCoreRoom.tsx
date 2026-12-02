@@ -12,6 +12,12 @@ import RehearsalRecorder,{RecordingNotice} from './RehearsalRecorder';
 type Remote = {producerId:string;name:string;section:string};
 type Participant = {id:string;name:string;role:'singer'|'conductor'|'engineer';section:string};
 const sections=['Soprano','Alto','Tenor','Bass','Other'];
+type AudioMode='speakerphone'|'choir';
+const microphoneProcessing=(mode:AudioMode):MediaTrackConstraints=>({
+ echoCancellation:mode==='speakerphone',
+ noiseSuppression:mode==='speakerphone',
+ autoGainControl:mode==='speakerphone'
+});
 
 export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  const [name,setName]=useState('');
@@ -24,6 +30,9 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  const [showCheck,setShowCheck]=useState(false);
  const [connecting,setConnecting]=useState(false);
  const [muted,setMuted]=useState(false);
+ const [audioMode,setAudioMode]=useState<AudioMode>('speakerphone');
+ const [changingMode,setChangingMode]=useState(false);
+ const [modeNotice,setModeNotice]=useState('');
  const [cue,setCue]=useState('');
  const [lastCue,setLastCue]=useState('');
  const [remotes,setRemotes]=useState<Remote[]>([]);
@@ -81,6 +90,31 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  };
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;disconnect();}},[]);
 
+ const changeAudioMode=async(mode:AudioMode)=>{
+  if(mode===audioMode||changingMode)return;
+  const track=mic.current?.getAudioTracks()[0];
+  if(!joined||!track){
+   setAudioMode(mode);setModeNotice('');return;
+  }
+  setChangingMode(true);
+  try{
+   await track.applyConstraints(microphoneProcessing(mode));
+   if(!mounted.current)return;
+   setAudioMode(mode);
+   const settings=track.getSettings();
+   const wanted=mode==='speakerphone';
+   const supported=['echoCancellation','noiseSuppression','autoGainControl'].filter(key=>
+    typeof settings[key as keyof MediaTrackSettings]==='boolean');
+   const disagree=supported.filter(key=>settings[key as keyof MediaTrackSettings]!==wanted);
+   setModeNotice(disagree.length
+    ?'Mode requested, but this browser did not confirm all processing settings. Use headphones to prevent echo.'
+    :mode==='speakerphone'
+      ?'Speakerphone protection requested. Lower the speaker volume if you still hear echo.'
+      :'High-fidelity choir mode enabled. Headphones are strongly recommended.');
+  }catch(error){
+   if(mounted.current)setModeNotice('Could not change microphone processing on this device. Leave and rejoin to try the selected mode. '+String(error));
+  }finally{if(mounted.current)setChangingMode(false);}
+ };
  const join=async()=>{
   if(!name.trim()||!room.trim()||!secret){setStatus('Enter name, room and access code');return;}
   if(connecting||joined)return;
@@ -127,7 +161,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    if(id!==attempt.current)throw new Error('Join canceled');
    setStatus('Signaling connected. Requesting microphone permission…');
    if(!navigator.mediaDevices?.getUserMedia)throw new Error('Microphone unavailable in this browser');
-   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false});
+   stream=await navigator.mediaDevices.getUserMedia({audio:microphoneProcessing(audioMode),video:false});
    if(id!==attempt.current)throw new Error('Join canceled');
    mic.current=stream;
    setStatus('Microphone ready. Connecting media transport…');
@@ -181,6 +215,13 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
  };
  return <section className="choir-app" id="choircore-room"><div className="choir-shell">
   <div className="choir-top"><div><span className="choir-kicker"><img src={`${import.meta.env.BASE_URL}choir-mark.svg`} alt="" className="inline-block w-6 h-6 align-middle mr-2" />CHOIRCORE · INDEPENDENT ENGINE</span><h2>{role==='conductor'?'Conductor rehearsal room':'Singer rehearsal room'}</h2><p>Self-hosted WebRTC · headphones recommended</p></div><span className="choir-pill">{joined?'● CONNECTED':connecting?'◌ CONNECTING':'○ OFFLINE'}</span></div>
+  <fieldset className="choir-audio-modes" aria-label="Microphone audio mode" disabled={connecting||changingMode}>
+   <legend>Microphone audio mode</legend>
+   <label><input type="radio" name="choir-audio-mode" value="speakerphone" checked={audioMode==='speakerphone'} onChange={()=>void changeAudioMode('speakerphone')}/> Speakerphone · echo protection</label>
+   <label><input type="radio" name="choir-audio-mode" value="choir" checked={audioMode==='choir'} onChange={()=>void changeAudioMode('choir')}/> Choir / headphones · high fidelity</label>
+   <p className="choir-hint">Speakerphone mode requests browser echo cancellation for open phone speakers. Choir mode preserves natural singing but requires headphones to avoid feedback. Browser support varies; neither mode removes network delay.</p>
+   {modeNotice&&<p className="choir-hint" role="status">{modeNotice}</p>}
+  </fieldset>
   {!joined?<div className="choir-form">
    <label>Your name<input maxLength={64} autoComplete="name" value={name} disabled={connecting} onChange={e=>setName(e.target.value)}/></label>
    <label>Room<input maxLength={64} value={room} disabled={connecting||!!invitation} onChange={e=>setRoom(e.target.value)}/></label>
