@@ -201,6 +201,21 @@ wss.on('connection',ws=>{
    reply(ws,id,signedIn);return;
   }
   if(action==='logoutAccount'){accounts.logout(data.authToken);reply(ws,id,{ok:true});return;}
+  if(action==='createActivationLink'){
+   if(authBlocked(remoteAddress))throw Error('Too many authorization attempts. Try again later');
+   if(!adminCode)throw Error('Workspace activation is not configured');
+   if(!matches(data.adminCode,digest(adminCode))){failedAuth(remoteAddress);throw Error('Administrator authorization failed');}
+   // Privileged operator must have independently verified the organization.
+   const issued=accounts.createActivationLink(data.workspaceId);
+   reply(ws,id,issued);return;
+  }
+  if(action==='redeemActivationLink'){
+   if(authBlocked(remoteAddress))throw Error('Too many authorization attempts. Try again later');
+   try{
+    const activated=accounts.activateWithLink(data.authToken,data.token);
+    reply(ws,id,activated);return;
+   }catch(error){failedAuth(remoteAddress);throw error;}
+  }
   if(action==='approveWorkspace'){
    if(authBlocked(remoteAddress))throw Error('Too many authorization attempts. Try again later');
    if(!adminCode)throw Error('Workspace activation is not configured');
