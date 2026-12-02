@@ -12,6 +12,7 @@ const server=spawn(process.execPath,['../../choircore/server/index.mjs'],{
  CHOIRCORE_SINGER_CODE:codeSinger,
  CHOIRCORE_CONDUCTOR_CODE:'integration-conductor-secret-456',
  CHOIRCORE_ENGINEER_CODE:codeEngineer,
+ CHOIRCORE_ADMIN_CODE:'disposable-platform-admin-code-for-ci-tests',
  CHOIRCORE_ALLOWED_ORIGINS:`http://127.0.0.1:${sitePort}`},
  stdio:['ignore','pipe','pipe']
 });
@@ -90,6 +91,36 @@ try{
   if(await ui.getByRole('heading',{name:'Microphone level check'}).count())throw Error('Unexpected audio check panel');
   if(await ui.getByRole('button',{name:'Start recording',exact:true}).count())throw Error('Recording control visible before role was authenticated');
  }
+ // Verify that a registered choir owner can activate with an administrator-issued
+ // single-use link after signing in, without ever entering a platform secret.
+ const ownerPage=await browser.newPage();
+ await ownerPage.goto(base+'/?view=workspace');
+ await ownerPage.getByRole('button',{name:'Create an account'}).click();
+ await ownerPage.getByLabel('Email').fill('activation-owner@example.test');
+ await ownerPage.getByLabel('Password').fill('disposable-activation-owner-password');
+ await ownerPage.getByLabel('Choir or organization name').fill('Activation Test Choir');
+ await ownerPage.getByRole('button',{name:'Register workspace'}).click();
+ const idText=await ownerPage.getByText(/^Workspace ID:/).textContent({timeout:15000});
+ const workspaceId=idText?.match(/[0-9a-f]{8}-[0-9a-f-]{27,}/)?.[0];
+ if(!workspaceId)throw Error('Workspace ID not shown after registration: '+idText);
+ const activation=await ownerPage.evaluate(async({url,id})=>new Promise((resolve,reject)=>{
+  const ws=new WebSocket(url);
+  const timer=setTimeout(()=>{ws.close();reject(Error('Approval link timed out'));},8000);
+  ws.onopen=()=>ws.send(JSON.stringify({id:1,action:'createActivationLink',data:{workspaceId:id,adminCode:'disposable-platform-admin-code-for-ci-tests'}}));
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id!==1)return;clearTimeout(timer);ws.close();m.error?reject(Error(m.error)):resolve(m.data);};
+  ws.onerror=()=>{clearTimeout(timer);reject(Error('Approval link request failed'));};
+ }),{url:wsUrl,id:workspaceId});
+ if(!activation?.token)throw Error('No one-use activation link returned');
+ const activationHash=new URLSearchParams({activate:activation.token,workspace:workspaceId}).toString();
+ await ownerPage.goto(base+'/?view=workspace#'+activationHash);
+ await ownerPage.getByLabel('Email').fill('activation-owner@example.test');
+ await ownerPage.getByLabel('Password').fill('disposable-activation-owner-password');
+ await ownerPage.getByRole('button',{name:'Sign in',exact:true}).click();
+ await ownerPage.getByText('Hosting activated').waitFor({timeout:18000});
+ await ownerPage.getByRole('button',{name:'Create session & invitations'}).waitFor({timeout:8000});
+ if((await ownerPage.evaluate(()=>window.location.hash))!=='')throw Error('Activation secret remained in the browser URL');
+ await ownerPage.close();
+ console.log('WORKSPACE ACTIVATION LINK PASS: registered owner redeemed a one-use link after signing in');
  // Exercise the actual singer page's automatic recovery after an unexpected
  // signaling disconnect, rather than testing just the retry policy in isolation.
  const recovery=await browser.newPage();
