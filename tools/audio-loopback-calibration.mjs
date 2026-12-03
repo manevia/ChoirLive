@@ -42,10 +42,9 @@ export function measureLoopback({rate,reference,output}, {markerMs=40,maxDelayMs
     for(let k=0;k<width;k++){const a=reference[start+k],b=output[start+k+lag];dot+=a*b;aa+=a*a;bb+=b*b;}
     return bb>0?dot/Math.sqrt(aa*bb):0;
   };
-  const stride=Math.max(1,Math.floor(width/64));
+  // Exhaustive lag search avoids missing narrow correlation peaks in acoustic tests.
   let bestLag=0,bestScore=-Infinity;
-  for(let lag=0;lag<=maxLag;lag+=stride){const s=score(lag);if(s>bestScore){bestScore=s;bestLag=lag;}}
-  for(let lag=Math.max(0,bestLag-stride);lag<=Math.min(maxLag,bestLag+stride);lag++){
+  for(let lag=0;lag<=maxLag;lag++){
     const s=score(lag);if(s>bestScore){bestScore=s;bestLag=lag;}
   }
   if(bestScore<minCorrelation)throw Error('No reliable output match; check routing, clipping, noise and input recording');
