@@ -20,6 +20,13 @@
 - Sounds are scheduled against the local AudioContext clock and estimated server offset; stale clock estimates, excessive probe RTT, and late cue arrival suppress the optional sounds while preserving visual cues. Mobile background throttling and Bluetooth/audio output latency remain uncorrected.
 - Recommended use: **headphones** and two-device testing at 80 BPM. This is a metronome/count-in cue, not an automatic fix for simultaneous remote singing.
 
+## Next increment: receive audio-buffer measurement (implemented in GitHub, not deployed)
+- WebRTC inbound-audio statistics provide cumulative `jitterBufferDelay` (seconds) and `jitterBufferEmittedCount`. The SDK uses differences between consecutive samples to estimate **mean jitter-buffer time per emitted audio frame in the interval**, in milliseconds.
+- When a browser lacks these counters, no audio frames have been emitted, or cumulative counters reset, the metric is displayed as unavailable, not guessed.
+- Each participant reports only a bounded numeric receive-buffer estimate with the other quality readings, scoped to its authenticated rehearsal. The conductor-only dashboard labels it **Receive buffer** separately from RTT, network jitter and packet loss.
+- This is **one component** of received audio latency. It does not include microphone acquisition, capture processing, send buffering, network transit, server forwarding, device playback buffering, Bluetooth latency or acoustic propagation. It must not be presented as an end-to-end synchronization claim.
+- The calculation has explicit unit tests for consecutive samples, no samples, resets and malformed values. Deployment remains gated on full CI and operational backup/rehearsal checks.
+
 ## Acceptance requirements
 1. CI passes: SDK types, frontend, backend, two Docker builds, network and browser media checks.
 2. Confirm live choir rehearsal is finished; preserve the verified SQLite backup and the existing `choircore-accounts:/app/data` mount.
