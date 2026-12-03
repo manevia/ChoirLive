@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<title>ChoirCore | Physical-Path Calibration Comparison</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#1b2939;background:#f4f7fb}
+*{box-sizing:border-box}body{margin:0}
+header{background:#152c4b;color:#fff;padding:30px max(20px,calc((100vw - 1100px)/2))}
+header h1{font-size:1.75rem;margin:0 0 10px}header p{margin:0;color:#d6e4f2}
+main{max-width:1100px;margin:auto;padding:24px 18px 60px}
+section{background:#fff;border:1px solid #dfe6ef;border-radius:16px;margin:0 0 20px;padding:22px}
+h2{font-size:1.2rem;margin:0 0 12px}.subtle{color:#536377;line-height:1.5}
+input{display:block;margin:12px 0;max-width:100%;font:inherit}
+.alert{color:#9d261b;font-weight:600}.message{min-height:24px}.metric{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px;margin:18px 0}
+.metric>div{background:#f0f5fa;border-radius:10px;padding:14px}.metric strong{display:block;font-size:1.4rem}
+.tablewrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:10px;border-bottom:1px solid #e1e7ee;text-align:left;vertical-align:middle}
+th{white-space:nowrap}.bararea{min-width:140px;display:flex;gap:7px;align-items:center}
+.track{width:125px;max-width:100%;height:12px;background:#e5edf5;border-radius:30px;overflow:hidden}
+.fill{height:100%;background:#2167a7;border-radius:30px}.fill.p95{background:#c18727}
+small{color:#5a697b}label{font-weight:600}input:focus-visible{outline:3px solid #86b8f3}
+</style>
+</head>
+<body>
+<header><h1>ChoirCore · Calibration Comparison</h1><p>Read-only offline review of physical-path audio delay measurements</p></header>
+<main>
+<section>
+<h2>Compare rehearsal test sessions</h2>
+<p class="subtle">First generate a <code>comparison.json</code> using the local CLI. This viewer opens that report without uploading its contents. Metrics are grouped by network, number of participants and exact physical audio route.</p>
+<p><code>node tools/audio-calibration-compare.mjs report-a.json report-b.json &gt; comparison.json</code></p>
+<label for="comparison-file">Open comparison.json</label>
+<input id="comparison-file" type="file" accept=".json,application/json">
+<div id="status" class="message" role="status" aria-live="polite"></div>
+</section>
+<section id="results" hidden>
+<h2>Physical-path latency overview</h2>
+<p class="alert">Not live choir synchronization, estimated RTT, browser receive-buffer time, or a production release approval.</p>
+<div class="metric" id="summary"></div>
+<h2>Grouped measurements</h2>
+<p class="subtle">Blue = median, amber = P95. Bar scales are shared within the report and show measured milliseconds. Routes are kept separate because they may represent different hardware paths.</p>
+<div class="tablewrap"><table><thead><tr><th>Network</th><th>Singers</th><th>Route</th><th>Valid / Failed</th><th>Median</th><th>P95</th></tr></thead><tbody id="group-rows"></tbody></table></div>
+<h2 style="margin-top:28px">Individual sessions</h2>
+<div class="tablewrap"><table><thead><tr><th>Session</th><th>Network</th><th>Singers</th><th>Route</th><th>Valid / Failed</th><th>Median</th><th>P95</th></tr></thead><tbody id="session-rows"></tbody></table></div>
+<p class="subtle" id="caution"></p>
+</section>
+<section><p class="subtle">No telemetry, file uploads, external libraries or network requests. The comparison generator validates internal report consistency; the viewer is descriptive and cannot independently verify audio authenticity or microphone-to-ear conditions. Never draw causal conclusions from differing hardware routes.</p></section>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const cell=(tr,text)=>{const td=document.createElement('td');td.textContent=String(text);tr.append(td);return td;};
+const validNumber=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
+const validCount=n=>Number.isSafeInteger(n)&&n>=0;
+function validateComparison(data){
+ if(!data||data.comparisonVersion!==1||data.measurement!=='physical-path loopback only'||!Array.isArray(data.sessions)||!Array.isArray(data.groups)||!validCount(data.sessionCount)||data.sessionCount<1||data.sessionCount>100||data.sessions.length!==data.sessionCount||data.groups.length>100)return false;
+ const seen=new Set();
+ for(const s of data.sessions){
+  if(!s||typeof s.id!=='string'||seen.has(s.id)||!['lan','wifi','cellular','mixed','other'].includes(s.network)||!Number.isSafeInteger(s.participants)||s.participants<2||typeof s.route!=='string'||!s.route.trim())return false;
+  seen.add(s.id);
+ }
+ for(const r of [...data.sessions,...data.groups]){
+  if(!r||!validCount(r.trials)||r.trials<1||!validCount(r.successful)||!validCount(r.failed)||r.successful+r.failed!==r.trials)return false;
+  for(const metric of ['medianMs','p95Ms','minMs','maxMs'])if(r[metric]!==null&&!validNumber(r[metric]))return false;
+  if(r.successful===0&&['medianMs','p95Ms','minMs','maxMs'].some(k=>r[k]!==null))return false;
+  if(r.successful>0&&(r.medianMs===null||r.p95Ms===null||r.minMs===null||r.maxMs===null||r.minMs>r.medianMs||r.medianMs>r.p95Ms||r.p95Ms>r.maxMs))return false;
+ }
+ for(const g of data.groups){
+  if(!['lan','wifi','cellular','mixed','other'].includes(g.network)||!Number.isSafeInteger(g.participants)||g.participants<2||typeof g.route!=='string'||!g.route.trim()||!validCount(g.sessions)||g.sessions<1)return false;
+ }
+ return true;
+}
+function bar(tr,value,max,cls){
+ const td=document.createElement('td');const container=document.createElement('div');container.className='bararea';
+ const track=document.createElement('div');track.className='track';
+ const fill=document.createElement('div');fill.className='fill '+cls;
+ fill.style.width=value===null?'0%':(max>0?Math.min(100,100*value/max):0)+'%';
+ track.append(fill);
+ const label=document.createElement('span');label.textContent=value===null?'—':value+' ms';
+ container.append(track,label);td.append(container);tr.append(td);
+}
+function fillTable(id,entries,max,grouped){
+ const tbody=el(id);tbody.replaceChildren();
+ for(const r of entries){
+  const tr=document.createElement('tr');
+  cell(tr,grouped?r.network:r.id);
+  cell(tr,grouped?r.participants:r.network);
+  if(!grouped)cell(tr,r.participants);
+  cell(tr,r.route);
+  cell(tr,r.successful+' / '+r.failed);
+  bar(tr,r.medianMs,max,'median');bar(tr,r.p95Ms,max,'p95');
+  tbody.append(tr);
+ }
+}
+function metric(label,value){
+ const box=document.createElement('div'),n=document.createElement('strong'),t=document.createElement('small');
+ n.textContent=String(value);t.textContent=label;box.append(n,t);return box;
+}
+function renderComparison(data){
+ if(!validateComparison(data))throw Error('Invalid comparison format, metrics, or session counts');
+ const max=Math.max(1,...data.sessions.map(x=>x.maxMs??0),...data.groups.map(x=>x.maxMs??0));
+ const totalValid=data.sessions.reduce((n,x)=>n+x.successful,0);
+ const totalFailed=data.sessions.reduce((n,x)=>n+x.failed,0);
+ const holder=el('summary');holder.replaceChildren();
+ holder.append(metric('Sessions',data.sessionCount),metric('Comparison groups',data.groups.length),metric('Valid captures',totalValid),metric('Failed captures',totalFailed));
+ fillTable('group-rows',data.groups,max,true);fillTable('session-rows',data.sessions,max,false);
+ el('caution').textContent='Separate groups should not be treated as controlled comparisons unless device routes, codec, capture interfaces and other conditions match. At least 20 valid trials per configuration are recommended.';
+ el('results').hidden=false;
+}
+el('comparison-file').addEventListener('change',async e=>{
+ const status=el('status');el('results').hidden=true;status.textContent='';status.className='message';
+ try{
+  const file=e.target.files?.[0];if(!file)return;
+  if(file.size>2_000_000)throw Error('Comparison file must be 2 MB or smaller');
+  const data=JSON.parse(await file.text());renderComparison(data);
+  status.textContent='Comparison loaded locally; no data was uploaded.';
+ }catch(err){status.textContent=err.message;status.className='message alert';}
+});
+</script>
+</body>
+</html>
