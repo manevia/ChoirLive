@@ -37,3 +37,26 @@ node --test test/audio-loopback-calibration.test.mjs test/audio-calibration-repo
 ```
 
 The report produces successful trial count, failed trial count with reasons, minimum, median, interpolated p95, maximum, and per-trial delay/correlation. It flags the minimum 20 **valid** trial recommendation; that flag does not itself authorize production release. Statistics are not fabricated if all trials fail. Record equipment, cable length, interface and browser versions, mobile/desktop, network type, codec, server location, room participant count and any acoustic route separately for reproducibility. Trial recordings contain audio: store and share them only with consent; do not commit recordings to GitHub. Report numbers must be labeled *measured physical-path latency* and never confused with receive-buffer telemetry or globally synchronized group performance.
+
+## Repeatable session manifest workflow (development branch)
+
+Store recorded WAV files locally, not in GitHub. Create a `session.json` beside them:
+
+```json
+{
+  "sessionId": "choircore_test_001",
+  "capturedAt": "2026-12-03T13:00:00Z",
+  "route": "sender electrical input to receiver headphone output",
+  "senderDevice": "Laptop with wired interface",
+  "receiverDevice": "Phone with wired output",
+  "recordingInterface": "One stereo synchronous audio interface",
+  "network": "wifi",
+  "participantCount": 2,
+  "consentConfirmed": true,
+  "notes": "Unrecorded rehearsal room; agreed test signals only",
+  "recordings": ["trial01.wav", "trial02.wav"]
+}
+```
+
+Run `node tools/audio-calibration-session.mjs /path/to/session.json > /path/to/session-report.json`.
+The command generates session metadata, measured latency distribution, failures, SHA-256 fingerprints of input files, and cautions; it does not upload recordings. The recordings array should include 20 or more valid trials for a useful baseline. The metadata is supplied by the operator, not automatically verified. Do not share the report publicly if its manually entered device or session details identify participants. Failed files are preserved as failures, rather than discarded from the count. Only one simultaneous two-channel audio recording can support an individual measurement; separate independent recordings cannot be aligned later merely by matching timestamps.
