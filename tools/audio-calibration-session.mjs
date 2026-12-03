@@ -4,7 +4,7 @@
  * Audio never leaves this computer. No changes to ChoirCore server or web app.
  */
 import {readFileSync} from 'node:fs';
-import {resolve,dirname} from 'node:path';
+import {resolve,dirname,isAbsolute,relative,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {decodeStereoPcm16Wav,measureLoopback} from './audio-loopback-calibration.mjs';
@@ -26,6 +26,7 @@ export function validateSessionManifest(m) {
  if(m.consentConfirmed!==true)throw Error('Recording consent must be confirmed before processing');
  if(!Array.isArray(m.recordings)||m.recordings.length<1||m.recordings.length>100)throw Error('Provide 1–100 recordings');
  if(m.recordings.some(p=>typeof p!=='string'||!p.trim()||p.length>500))throw Error('Recording paths must be nonempty strings');
+ if(m.recordings.some(p=>isAbsolute(p)||/^[A-Za-z]:/.test(p)||p.includes('\\\\')||p.split('/').some(part=>part==='..'||part==='.')||p.startsWith('/')))throw Error('Recording paths must stay relative to session folder');
  if(m.notes!==undefined&&(typeof m.notes!=='string'||m.notes.length>2000))throw Error('Invalid notes');
  return m;
 }
@@ -35,7 +36,10 @@ export function runCalibrationSession(manifest,{baseDirectory='.',readAudio=read
  const base=resolve(baseDirectory);
  const trials=manifest.recordings.map((filename)=>{
    try{
-     const bytes=readAudio(resolve(base,filename));
+     const target=resolve(base,filename);
+     const rel=relative(base,target);
+     if(!rel||rel==='..'||rel.startsWith('..'+sep)||isAbsolute(rel))throw Error('Recording path outside session folder');
+     const bytes=readAudio(target);
      const measurement=measureLoopback(decodeStereoPcm16Wav(bytes));
      return {...measurement,sha256:createHash('sha256').update(bytes).digest('hex')};
    }catch(e){return {error:e instanceof Error?e.message:String(e)};}
