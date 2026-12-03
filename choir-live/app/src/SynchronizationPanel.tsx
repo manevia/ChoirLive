@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {ChoirCoreClient} from '../../../choircore/sdk/index.mjs';
 
 type CountIn={kind:'countIn';beats:number;bpm:number;startsAt:number;from:string};
-type Clock={offsetMs:number;roundTripMs:number};
+type Clock={offsetMs:number;roundTripMs:number;measuredAt:number};
 export default function SynchronizationPanel({client,role}:{client:ChoirCoreClient;role:string}){
  const [clock,setClock]=useState<Clock|null>(null);
  const [clockError,setClockError]=useState('');
@@ -16,7 +16,7 @@ export default function SynchronizationPanel({client,role}:{client:ChoirCoreClie
   const calibrate=async()=>{
    try{
     const result=await client.syncClock();
-    if(alive){setClock(result);setClockError('');}
+    if(alive){setClock({...result,measuredAt:Date.now()});setClockError('');void client.reportClockQuality(result.roundTripMs).catch(()=>{});}
    }catch{
     if(alive)setClockError('Clock estimate unavailable; scheduled cues are approximate.');
    }
@@ -54,6 +54,7 @@ export default function SynchronizationPanel({client,role}:{client:ChoirCoreClie
   <h3>Conductor-led timing</h3>
   <p className="choir-hint">Visual count-in cues use an approximate server-clock alignment. They do not synchronize individual audio samples or eliminate network, speaker or microphone delay.</p>
   <p className="choir-hint" role="status">{clock?`Clock probe RTT: ${clock.roundTripMs} ms · estimated server offset: ${Math.round(clock.offsetMs)} ms`:clockError||'Measuring server clock…'}</p>
+  {clock&&<p className="choir-hint">Clock confidence: {clock.roundTripMs<=80?'better':clock.roundTripMs<=200?'moderate':'limited'} (probe RTT {Math.round(clock.roundTripMs)} ms; lower is preferable). The one-way timing error is not directly measured.</p>}
   {role==='conductor'&&<div className="choir-sync-controls">
    <label>Tempo (beats/minute)<input type="number" min={40} max={220} step={1} value={tempo} onChange={e=>setTempo(Number(e.target.value))}/></label>
    <button disabled={busy||!Number.isInteger(tempo)||tempo<40||tempo>220} onClick={()=>void send()}>Send four-beat count-in</button>
