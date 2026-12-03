@@ -8,6 +8,7 @@ import type {Invitation} from './sessionInvitations';
 import MicrophoneTest from './MicrophoneTest';
 import RehearsalReactions from './RehearsalReactions';
 import RehearsalRecorder,{RecordingNotice} from './RehearsalRecorder';
+import SynchronizationPanel from './SynchronizationPanel';
 
 type Remote = {producerId:string;name:string;section:string};
 type Participant = {id:string;name:string;role:'singer'|'conductor'|'engineer';section:string};
@@ -266,6 +267,7 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
    <button onClick={leave}>Leave room</button></div>
    {role==='conductor'&&<div><label>Conductor cue<input value={cue} maxLength={120} onChange={e=>setCue(e.target.value)}/></label><button disabled={!cue.trim()} onClick={()=>void client.current?.cue(cue).catch(error=>setStatus(String(error)))}>Broadcast cue</button></div>}
    {lastCue&&<p role="status">Conductor: {lastCue}</p>}
+   {client.current&&<SynchronizationPanel client={client.current} role={role}/>}
    {client.current&&<RehearsalReactions client={client.current}/>}
    {client.current&&(role==='conductor'?<RehearsalRecorder client={client.current} room={room} makeMix={makeMix}/>:<RecordingNotice client={client.current}/>)}
    <p className="choir-hint" role="status" aria-label={`Network quality: ${quality}`}>{network}</p>
