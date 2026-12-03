@@ -221,8 +221,8 @@ export default function ChoirCoreRoom({invitation}:{invitation?:Invitation}={}){
      const report=networkQuality(previous,result);
      previous=result;
      setQuality(report.level);
-     void client.current?.reportNetworkQuality({level:report.level,roundTripMs:report.roundTripMs,jitterMs:report.jitterMs,lossPercent:report.lossPercent}).catch(()=>{});
-     setNetwork(`Quality: ${report.level.toUpperCase()} · RTT: ${report.roundTripMs===null?'unavailable':report.roundTripMs+' ms'} · jitter: ${report.jitterMs===null?'unavailable':report.jitterMs+' ms'} · interval packet loss: ${report.lossPercent===null?'collecting':report.lossPercent.toFixed(1)+'%'} · ${report.advice}`);
+     void client.current?.reportNetworkQuality({level:report.level,roundTripMs:report.roundTripMs,jitterMs:report.jitterMs,lossPercent:report.lossPercent,bufferDelayMs:result.bufferDelayMs}).catch(()=>{});
+     setNetwork(`Quality: ${report.level.toUpperCase()} · RTT: ${report.roundTripMs===null?'unavailable':report.roundTripMs+' ms'} · jitter: ${report.jitterMs===null?'unavailable':report.jitterMs+' ms'} · interval packet loss: ${report.lossPercent===null?'collecting':report.lossPercent.toFixed(1)+'%'} · receive buffering: ${result.bufferDelayMs===null?'unavailable':result.bufferDelayMs+' ms'} (not total audio delay) · ${report.advice}`);
     }
    }catch{if(active)setNetwork('Network measurements unavailable');}
   };
