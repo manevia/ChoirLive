@@ -72,3 +72,17 @@ Open `tools/audio-calibration-workbench.html` directly in a browser on the techn
 5. No audio or JSON is uploaded. Avoid sharing identifying session reports publicly.
 
 Recording files must use relative paths below the session manifest directory. This is a local safety restriction, not a substitute for file-system sandboxing or secure capture storage. Test whether actual measured delay and reliability are suitable for rehearsal; a completed local report does not authorize production deployment or prove globally synchronized singing.
+
+## Cross-session comparison for conductor review (development branch)
+
+After collecting several independent physical-path calibration sessions, compare their JSON reports locally:
+
+```bash
+node tools/audio-calibration-compare.mjs test-a/session-report.json test-b/session-report.json > comparison.json
+```
+
+The comparison includes per-session trial counts, failures, measured median/P95/min/max and aggregated summaries grouped by **network + participant count + exact physical route**. The aggregation uses individual valid delay measurements, not a mean of per-session medians. It rejects inconsistent supplied trial counts and percentile values and does not invent delay statistics for sessions with no valid measurements.
+
+Different sender/receiver models, audio interfaces, codecs, conditions, and other route variables may still confound comparisons even within one group. Treat these as descriptive testing results, not causal estimates of network effects or evidence of live ensemble synchronization. Review the operator's setup and raw captured data under appropriate consent and access controls before relying on results.
+
+These are local technician/conductor review artifacts only. No production dashboard integration, server uploads, persistent rehearsal history, or automatic compensation is introduced by this increment.
