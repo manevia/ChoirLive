@@ -13,6 +13,13 @@
 - The UI labels missing measurements as unavailable and advises treating stale readings cautiously. Network grading is heuristic; it must not be used to automatically mute or remove performers.
 - Controlled deployment order is backend first, same data volume preserved, then frontend. Test on two separate phones/networks and confirm dashboard access is limited to conductors.
 
+## Next increment: Optional local audio cues and clock stability (implemented in GitHub, not deployed)
+- The time-sync SDK now samples five clock probes. Besides the lowest-RTT estimate it reports the *spread* of observed offsets. Offset spread is a consistency indicator, **not** a guaranteed bound on one-way network delay, browser rendering time, or musical synchronization.
+- Each connected participant may opt in to four local electronic click sounds accompanying the visual count-in. The browser requires a direct user gesture to enable Web Audio. Audio is disabled by default and may be switched off immediately.
+- The click sounds are generated entirely on the participant's device using small oscillator pulses. Nothing is added to outgoing microphone streams or recorded by this feature, though open speakers can still be picked up acoustically by a nearby microphone.
+- Sounds are scheduled against the local AudioContext clock and estimated server offset; stale clock estimates, excessive probe RTT, and late cue arrival suppress the optional sounds while preserving visual cues. Mobile background throttling and Bluetooth/audio output latency remain uncorrected.
+- Recommended use: **headphones** and two-device testing at 80 BPM. This is a metronome/count-in cue, not an automatic fix for simultaneous remote singing.
+
 ## Acceptance requirements
 1. CI passes: SDK types, frontend, backend, two Docker builds, network and browser media checks.
 2. Confirm live choir rehearsal is finished; preserve the verified SQLite backup and the existing `choircore-accounts:/app/data` mount.
