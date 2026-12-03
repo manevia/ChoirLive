@@ -1,4 +1,5 @@
 import { Device } from 'mediasoup-client';
+import {averageJitterBufferDelay} from './audioBuffering.mjs';
 
 // Browser-facing, independently reusable ChoirCore transport SDK.
 // Signaling timeouts are finite; notifications received during join are queued.
@@ -14,6 +15,7 @@ export class ChoirCoreClient {
   this.queuedProducers = new Map();
   this.closed = false;
   this.failedTransports = new Set();
+  this.priorAudioBufferCounters = null;
  }
  on(event, cb) { this.listeners.set(event, cb); if(event==='recordingState'&&this.lastRecordingState)cb(this.lastRecordingState);return () => this.listeners.delete(event); }
  emit(event, data) { try { this.listeners.get(event)?.(data); } catch (error) { if (event !== 'error') this.listeners.get('error')?.(error); } }
@@ -38,6 +40,7 @@ export class ChoirCoreClient {
     this.subscriptions.clear();
     for (const c of this.consumers.values()) c.close();
     this.consumers.clear();
+    this.priorAudioBufferCounters=null;
     this.sendTransport?.close();
     this.recvTransport?.close();
     this.ws = null;
@@ -130,6 +133,7 @@ export class ChoirCoreClient {
   // These are transport-level estimates, not one-way musical audio latency.
   const stats = await Promise.all([this.sendTransport?.getStats(), this.recvTransport?.getStats()]);
   let roundTripMs = null, jitterMs = null, packetsLost = 0, packetsReceived = 0;
+  let totalDelaySeconds=0,emittedCount=0,bufferStatsAvailable=false;
   for (const report of stats) {
    if (!report) continue;
    for (const value of report.values()) {
@@ -138,10 +142,19 @@ export class ChoirCoreClient {
      packetsLost += value.packetsLost || 0;
      packetsReceived += value.packetsReceived || 0;
      if (typeof value.jitter === 'number') jitterMs = Math.round(value.jitter * 1000);
+     if (typeof value.jitterBufferDelay==='number' && Number.isFinite(value.jitterBufferDelay) && value.jitterBufferDelay>=0 &&
+         typeof value.jitterBufferEmittedCount==='number' && Number.isFinite(value.jitterBufferEmittedCount) && value.jitterBufferEmittedCount>=0) {
+      totalDelaySeconds+=value.jitterBufferDelay;
+      emittedCount+=value.jitterBufferEmittedCount;
+      bufferStatsAvailable=true;
+     }
     }
    }
   }
-  return {roundTripMs, jitterMs, packetsLost, packetsReceived};
+  const counters=bufferStatsAvailable?{totalDelaySeconds,emittedCount}:null;
+  const bufferDelayMs=averageJitterBufferDelay(this.priorAudioBufferCounters,counters);
+  this.priorAudioBufferCounters=counters;
+  return {roundTripMs, jitterMs, packetsLost, packetsReceived, bufferDelayMs};
  }
  async syncClock(samples=3) {
   // Select the lowest-RTT sample to minimize network-asymmetry bias.
@@ -197,6 +210,7 @@ export class ChoirCoreClient {
   this.subscriptions.clear();
   for (const c of this.consumers.values()) c.close();
   this.consumers.clear();
+  this.priorAudioBufferCounters=null;
   this.sendTransport?.close();
   this.recvTransport?.close();
   this.ws?.close();
