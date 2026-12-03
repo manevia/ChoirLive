@@ -321,6 +321,33 @@ wss.on('connection',ws=>{
    for(const member of peer.room.peers)notify(member.ws,'countIn',signal);
    reply(ws,id,{startsAt,beats,bpm});return;
   }
+  if(action==='reportNetworkQuality'){
+   if(now-(peer.lastQualityReport||0)<2000)throw Error('Quality updates are limited to one every two seconds');
+   const allowedLevel=['good','fair','poor','unknown'];
+   const level=allowedLevel.includes(data.level)?data.level:'unknown';
+   const numeric=(value,limit)=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=limit?Math.round(value*10)/10:null;
+   const update={level,roundTripMs:numeric(data.roundTripMs,10000),jitterMs:numeric(data.jitterMs,10000),lossPercent:numeric(data.lossPercent,100)};
+   peer.quality={...peer.quality,...Object.fromEntries(Object.entries(update).filter(([_,value])=>value!==null)),updatedAt:Date.now()};
+   peer.lastQualityReport=now;
+   reply(ws,id,{ok:true});return;
+  }
+  if(action==='reportClockQuality'){
+   if(now-(peer.lastClockReport||0)<15000)throw Error('Clock updates are limited to once every fifteen seconds');
+   const valid=typeof data.probeRttMs==='number'&&Number.isFinite(data.probeRttMs)&&data.probeRttMs>=0&&data.probeRttMs<=10000;
+   if(!valid)throw Error('Invalid clock probe');
+   peer.clockQuality={probeRttMs:Math.round(data.probeRttMs),updatedAt:Date.now()};
+   peer.lastClockReport=now;
+   reply(ws,id,{ok:true});return;
+  }
+  if(action==='networkDashboard'){
+   if(peer.role!=='conductor')throw Error('Conductor only');
+   if(now-(peer.lastDashboardRequest||0)<2000)throw Error('Dashboard polling is limited to once every two seconds');
+   peer.lastDashboardRequest=now;
+   reply(ws,id,{observedAt:Date.now(),participants:[...peer.room.peers].map(member=>({
+    id:member.memberId,name:member.name,role:member.role,section:member.section,
+    quality:member.quality||null,clockQuality:member.clockQuality||null
+   }))});return;
+  }
   if(action==='participants'){reply(ws,id,{participants:roomRoster(peer.room)});return;}
   if(action==='createTransport'){
    if(peer.transports.size >= 4)throw Error('Transport limit reached');
