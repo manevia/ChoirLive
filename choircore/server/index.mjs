@@ -303,6 +303,24 @@ wss.on('connection',ws=>{
    } finally { joining = false; }
   }
   if(!peer.room)throw Error('Join first');
+  // Time sync is scoped to authenticated rehearsal members. A midpoint-based
+  // client estimate is useful for visual guidance, NOT sample-accurate audio.
+  if(action==='timeSync'){
+   reply(ws,id,{serverTime:Date.now()});return;
+  }
+  if(action==='countIn'){
+   if(peer.role!=='conductor')throw Error('Conductor only');
+   const beats=data.beats===4?4:null;
+   const bpm=data.bpm;
+   if(!beats||!Number.isInteger(bpm)||bpm<40||bpm>220)throw Error('Choose four beats and a tempo between 40–220 BPM');
+   if(Date.now()-(peer.lastCountIn||0)<3000)throw Error('Wait before sending another count-in');
+   peer.lastCountIn=Date.now();
+   // Give mobile listeners time to receive the event and schedule locally.
+   const startsAt=Date.now()+4000;
+   const signal={kind:'countIn',beats,bpm,startsAt,from:peer.name};
+   for(const member of peer.room.peers)notify(member.ws,'countIn',signal);
+   reply(ws,id,{startsAt,beats,bpm});return;
+  }
   if(action==='participants'){reply(ws,id,{participants:roomRoster(peer.room)});return;}
   if(action==='createTransport'){
    if(peer.transports.size >= 4)throw Error('Transport limit reached');
