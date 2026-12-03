@@ -229,6 +229,12 @@ try{
   }));
   throw Error('Singer connection did not establish: '+JSON.stringify(diagnostic)+'; '+String(error));
  }
+ // Verify opt-in local metronome, and ensure only conductors can send a cue.
+ await recovery.getByRole('button',{name:'Enable local cue sounds (headphones)'}).click();
+ await recovery.getByRole('button',{name:'Disable local cue sounds'}).waitFor({timeout:5000});
+ await recovery.getByRole('button',{name:'Disable local cue sounds'}).click();
+ await recovery.getByRole('button',{name:'Enable local cue sounds (headphones)'}).waitFor({timeout:5000});
+ if(await recovery.getByRole('button',{name:'Send four-beat count-in'}).count())throw Error('Singer could see conductor timing control');
  // Exercise changing microphone constraints while the singer remains connected.
  await recovery.getByRole('radio',{name:/Choir \/ headphones/}).check();
  await recovery.getByRole('radio',{name:/Speakerphone/}).check();
