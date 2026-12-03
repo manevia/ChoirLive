@@ -34,7 +34,7 @@ export declare class ChoirCoreClient {
   startRecording(revision:number):Promise<unknown>;
   stopRecording():Promise<unknown>;
   cue(message: string): Promise<unknown>;
-  syncClock(samples?: number):Promise<{offsetMs:number;roundTripMs:number}>;
+  syncClock(samples?: number):Promise<{offsetMs:number;roundTripMs:number;sampleCount:number;offsetSpreadMs:number}>;
   countIn(bpm?:number,beats?:number):Promise<{startsAt:number;beats:number;bpm:number}>;
   reportNetworkQuality(report:{level:string;roundTripMs:number|null;jitterMs:number|null;lossPercent:number|null}):Promise<{ok:boolean}>;
   reportClockQuality(probeRttMs:number):Promise<{ok:boolean}>;
