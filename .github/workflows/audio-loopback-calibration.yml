@@ -7,8 +7,10 @@ on:
     paths:
       - 'tools/audio-loopback-calibration.mjs'
       - 'tools/audio-calibration-report.mjs'
+      - 'tools/audio-calibration-session.mjs'
       - 'test/audio-loopback-calibration.test.mjs'
       - 'test/audio-calibration-report.test.mjs'
+      - 'test/audio-calibration-session.test.mjs'
       - '.github/workflows/audio-loopback-calibration.yml'
 jobs:
   calibration:
@@ -21,4 +23,4 @@ jobs:
         with:
           node-version: '22'
       - name: Verify physical-path calibration measurement
-        run: node --test test/audio-loopback-calibration.test.mjs test/audio-calibration-report.test.mjs
+        run: node --test test/audio-loopback-calibration.test.mjs test/audio-calibration-report.test.mjs test/audio-calibration-session.test.mjs
