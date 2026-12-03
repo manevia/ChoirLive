@@ -56,11 +56,13 @@ export default function SessionManager(){
   redeemed.current=activationInvite.token;
   void perform(async()=>{
    await sessionRequest('redeemActivationLink',{authToken:account.authToken,token:activationInvite.token});
-   await update(account.authToken);
+   // Remove a successfully redeemed secret before publishing the active state
+   // to avoid rendering the new workspace while its activation token persists.
    const clean=new URL(window.location.href);
    clean.hash='';
    window.history.replaceState(null,'',clean.toString());
    setActivationInvite(null);
+   await update(account.authToken);
    setStatus('Workspace activated securely. You can now create rehearsal sessions.');
   });
  },[account,activationInvite,busy]);
