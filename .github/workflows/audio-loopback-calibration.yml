@@ -8,11 +8,13 @@ on:
       - 'tools/audio-loopback-calibration.mjs'
       - 'tools/audio-calibration-report.mjs'
       - 'tools/audio-calibration-session.mjs'
+      - 'tools/audio-calibration-compare.mjs'
       - 'tools/audio-calibration-workbench.html'
       - 'test/audio-loopback-calibration.test.mjs'
       - 'test/audio-calibration-report.test.mjs'
       - 'test/audio-calibration-session.test.mjs'
-      - 'test/audio-calibration-workbench.test.mjs'
+      - 'test/audio-calibration-compare.test.mjs'
+      - 'test/audio-calibration-workbench.test.mjs test/audio-calibration-compare.test.mjs'
       - '.github/workflows/audio-loopback-calibration.yml'
 jobs:
   calibration:
