@@ -53,3 +53,12 @@ test('rejects unsupported network type, absent recordings, invalid date',()=>{
  m=session();m.recordings=[];assert.throws(()=>validateSessionManifest(m),/recordings/);
  m=session();m.capturedAt='not a date';assert.throws(()=>validateSessionManifest(m),/capturedAt/);
 });
+
+test('rejects attempts to read outside the session folder',()=>{
+  for(const filename of ['../outside.wav','/tmp/audio.wav','C:/private/audio.wav','sub/../outside.wav','sub\\\\outside.wav']){
+    const m=session();m.recordings=[filename];
+    assert.throws(()=>validateSessionManifest(m),/relative/);
+  }
+  const m=session();m.recordings=['sub/trial01.wav'];
+  assert.equal(validateSessionManifest(m),m);
+});
