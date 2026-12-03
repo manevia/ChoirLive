@@ -60,3 +60,15 @@ Store recorded WAV files locally, not in GitHub. Create a `session.json` beside 
 
 Run `node tools/audio-calibration-session.mjs /path/to/session.json > /path/to/session-report.json`.
 The command generates session metadata, measured latency distribution, failures, SHA-256 fingerprints of input files, and cautions; it does not upload recordings. The recordings array should include 20 or more valid trials for a useful baseline. The metadata is supplied by the operator, not automatically verified. Do not share the report publicly if its manually entered device or session details identify participants. Failed files are preserved as failures, rather than discarded from the count. Only one simultaneous two-channel audio recording can support an individual measurement; separate independent recordings cannot be aligned later merely by matching timestamps.
+
+## Offline technician-facing workbench
+
+Open `tools/audio-calibration-workbench.html` directly in a browser on the technician's computer. No web server, cloud login or network access is required. The workbench is deliberately **not** embedded in the public ChoirLive or ChoirCore application.
+
+1. Enter the calibration session ID, capture time, sender/receiver equipment, network, physical signal route, participant count and local WAV filenames.
+2. Check recording consent only after obtaining it; click **Save session.json**. The manifest downloads locally.
+3. Move the manifest to the same directory as the two-channel WAV captures and run the documented local Node.js session analysis command.
+4. In the workbench, use **Choose a generated session-report.json** to review failure counts, median, P95, min/max and individual trial results.
+5. No audio or JSON is uploaded. Avoid sharing identifying session reports publicly.
+
+Recording files must use relative paths below the session manifest directory. This is a local safety restriction, not a substitute for file-system sandboxing or secure capture storage. Test whether actual measured delay and reliability are suitable for rehearsal; a completed local report does not authorize production deployment or prove globally synchronized singing.
