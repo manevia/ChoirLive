@@ -1,4 +1,4 @@
-export type ChoirCoreEvent = 'track' | 'trackClosed' | 'reaction' | 'participantList' | 'mediaFailed' | 'mediaInterrupted' | 'mediaRestored' | 'recordingState' | 'cue' | 'disconnected' | 'error';
+export type ChoirCoreEvent = 'track' | 'trackClosed' | 'reaction' | 'participantList' | 'mediaFailed' | 'mediaInterrupted' | 'mediaRestored' | 'recordingState' | 'cue' | 'countIn' | 'disconnected' | 'error';
 export type ChoirCoreTrackInfo = {
   track: MediaStreamTrack;
   producerId: string;
@@ -26,6 +26,7 @@ export declare class ChoirCoreClient {
   on(event: 'mediaFailed' | 'mediaInterrupted' | 'mediaRestored', cb: (event: {direction:'send'|'receive'}) => void): () => void;
   on(event: 'recordingState', cb: (event: ChoirCoreRecordingState) => void): () => void;
   on(event: 'cue', cb: (event: { message: string }) => void): () => void;
+  on(event: 'countIn', cb: (event: {kind:'countIn';beats:4;bpm:number;startsAt:number;from:string}) => void): () => void;
   on(event: 'disconnected', cb: () => void): () => void;
   on(event: 'error', cb: (error: unknown) => void): () => void;
   connect(options: ChoirCoreJoinOptions): Promise<void>;
@@ -33,6 +34,8 @@ export declare class ChoirCoreClient {
   startRecording(revision:number):Promise<unknown>;
   stopRecording():Promise<unknown>;
   cue(message: string): Promise<unknown>;
+  syncClock(samples?: number):Promise<{offsetMs:number;roundTripMs:number}>;
+  countIn(bpm?:number,beats?:number):Promise<{startsAt:number;beats:number;bpm:number}>;
   getNetworkStats(): Promise<{roundTripMs: number | null; jitterMs: number | null; packetsLost: number; packetsReceived: number}>;
   publish(track: MediaStreamTrack, section?: string): Promise<unknown>;
   close(): void;
