@@ -91,6 +91,54 @@ try{
   if(await ui.getByRole('heading',{name:'Microphone level check'}).count())throw Error('Unexpected audio check panel');
   if(await ui.getByRole('button',{name:'Start recording',exact:true}).count())throw Error('Recording control visible before role was authenticated');
  }
+ // Phase 2: signed-in rehearsal members can probe the server clock;
+ // a singer cannot command a timed count-in, while the conductor can.
+ const timing=await ui.evaluate(async({url})=>{
+  const open=()=>new Promise((resolve,reject)=>{
+   const ws=new WebSocket(url);
+   ws.onopen=()=>resolve(ws);
+   ws.onerror=()=>reject(Error('Timing test socket failed'));
+  });
+  const request=(ws,id,action,data={})=>new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(Error('Timing request timeout: '+action)),10000);
+   const listener=e=>{
+    const result=JSON.parse(e.data);
+    if(result.id!==id)return;
+    ws.removeEventListener('message',listener);
+    clearTimeout(timer);
+    result.error?reject(Error(result.error)):resolve(result.data);
+   };
+   ws.addEventListener('message',listener);
+   ws.send(JSON.stringify({id,action,data}));
+  });
+  const singer=await open(),conductor=await open();
+  try{
+   const base={room:'PHASE2',name:'Timing Tester',section:'Alto'};
+   await request(singer,1,'join',{...base,role:'singer',secret:'integration-singer-secret-123'});
+   await request(conductor,2,'join',{...base,name:'Test Conductor',role:'conductor',secret:'integration-conductor-secret-456'});
+   const start=Date.now();
+   const clock=await request(singer,3,'timeSync');
+   const end=Date.now();
+   if(!Number.isFinite(clock?.serverTime)||Math.abs(clock.serverTime-(start+end)/2)>1500)throw Error('Clock sync response invalid');
+   let rejected=false;
+   try{await request(singer,4,'countIn',{beats:4,bpm:80});}catch(e){rejected=/Conductor only/.test(String(e));}
+   if(!rejected)throw Error('Singer could send conductor count-in');
+   const delivered=new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(Error('Timed count-in was not broadcast')),6000);
+    const listener=e=>{
+     const m=JSON.parse(e.data);
+     if(m.event!=='countIn')return;
+     singer.removeEventListener('message',listener);clearTimeout(timer);resolve(m.data);
+    };
+    singer.addEventListener('message',listener);
+   });
+   const response=await request(conductor,5,'countIn',{beats:4,bpm:88});
+   const cue=await delivered;
+   if(cue.kind!=='countIn'||cue.beats!==4||cue.bpm!==88||cue.startsAt!==response.startsAt||cue.startsAt<Date.now()+2000)throw Error('Count-in schedule invalid');
+   return {rttMs:end-start,beats:cue.beats,bpm:cue.bpm};
+  }finally{singer.close();conductor.close();}
+ },{url:wsUrl});
+ console.log('PHASE 2 TIMING PASS: conductor-only timed count-in broadcast and clock probe',timing);
  // Verify that a registered choir owner can activate with an administrator-issued
  // single-use link after signing in, without ever entering a platform secret.
  const ownerPage=await browser.newPage();
