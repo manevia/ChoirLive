@@ -6,6 +6,13 @@
 - Each client independently displays a visual countdown, beats 1–4 and **GO** based on its current server offset estimate. Sync is recalibrated every 30 seconds. This is *guidance* for participants—not sample-synchronous transmission, guaranteed ensemble singing, or audio mixing.
 - Existing singer/conductor roles, invite tokens, media ports, recordings, persistent accounts, current audio modes and transports are unchanged. The feature adds signaling actions and a visual UI, without database migrations.
 
+## Next increment: Conductor network dashboard (implemented in GitHub, not deployed)
+- Each joined participant periodically reports coarse quality indicators from the existing browser WebRTC statistics (estimated RTT, jitter, and interval packet-loss percentage); the clock panel reports probe RTT every 30 seconds.
+- A connected conductor can view room members' latest diagnostic snapshot with an explicit stale-data indicator. Singers are denied the dashboard action. Reports are session-scoped in memory, never added to the SQLite account database or persistent rehearsal history.
+- Reports do **not** include device identifiers, IP addresses, microphone content, audio recordings, or exact local clock offsets. Clock-probe RTT does not prove simultaneous beat display or acoustic alignment.
+- The UI labels missing measurements as unavailable and advises treating stale readings cautiously. Network grading is heuristic; it must not be used to automatically mute or remove performers.
+- Controlled deployment order is backend first, same data volume preserved, then frontend. Test on two separate phones/networks and confirm dashboard access is limited to conductors.
+
 ## Acceptance requirements
 1. CI passes: SDK types, frontend, backend, two Docker builds, network and browser media checks.
 2. Confirm live choir rehearsal is finished; preserve the verified SQLite backup and the existing `choircore-accounts:/app/data` mount.
