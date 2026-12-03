@@ -140,11 +140,11 @@ try{
    let blocked=false;
    try{await request(singer,6,'networkDashboard');}catch(e){blocked=/Conductor only/.test(String(e));}
    if(!blocked)throw Error('Singer accessed the conductor network dashboard');
-   await request(singer,7,'reportNetworkQuality',{level:'fair',roundTripMs:125,jitterMs:14,lossPercent:2.3});
+   await request(singer,7,'reportNetworkQuality',{level:'fair',roundTripMs:125,jitterMs:14,lossPercent:2.3,bufferDelayMs:28.5});
    await request(singer,8,'reportClockQuality',{probeRttMs:130});
    const dashboard=await request(conductor,9,'networkDashboard');
    const metric=dashboard.participants.find(p=>p.name==='Timing Tester');
-   if(!metric||metric.quality?.level!=='fair'||metric.quality?.roundTripMs!==125||metric.clockQuality?.probeRttMs!==130)throw Error('Expected scoped singer diagnostics were not present in the conductor dashboard');
+   if(!metric||metric.quality?.level!=='fair'||metric.quality?.roundTripMs!==125||metric.quality?.bufferDelayMs!==28.5||metric.clockQuality?.probeRttMs!==130)throw Error('Expected scoped singer diagnostics were not present in the conductor dashboard');
    if(dashboard.participants.length!==2)throw Error('Conductor dashboard leaked participants from other rooms');
    return {rttMs:end-start,beats:cue.beats,bpm:cue.bpm,diagnostics:true};
   }finally{singer.close();conductor.close();}
