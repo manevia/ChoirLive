@@ -36,6 +36,9 @@ export declare class ChoirCoreClient {
   cue(message: string): Promise<unknown>;
   syncClock(samples?: number):Promise<{offsetMs:number;roundTripMs:number}>;
   countIn(bpm?:number,beats?:number):Promise<{startsAt:number;beats:number;bpm:number}>;
+  reportNetworkQuality(report:{level:string;roundTripMs:number|null;jitterMs:number|null;lossPercent:number|null}):Promise<{ok:boolean}>;
+  reportClockQuality(probeRttMs:number):Promise<{ok:boolean}>;
+  networkDashboard():Promise<{observedAt:number;participants:Array<{id:string;name:string;role:string;section:string;quality?:{level:string;roundTripMs?:number;jitterMs?:number;lossPercent?:number;updatedAt:number}|null;clockQuality?:{probeRttMs:number;updatedAt:number}|null}>}>;
   getNetworkStats(): Promise<{roundTripMs: number | null; jitterMs: number | null; packetsLost: number; packetsReceived: number}>;
   publish(track: MediaStreamTrack, section?: string): Promise<unknown>;
   close(): void;
