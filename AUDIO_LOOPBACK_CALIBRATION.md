@@ -86,3 +86,9 @@ The comparison includes per-session trial counts, failures, measured median/P95/
 Different sender/receiver models, audio interfaces, codecs, conditions, and other route variables may still confound comparisons even within one group. Treat these as descriptive testing results, not causal estimates of network effects or evidence of live ensemble synchronization. Review the operator's setup and raw captured data under appropriate consent and access controls before relying on results.
 
 These are local technician/conductor review artifacts only. No production dashboard integration, server uploads, persistent rehearsal history, or automatic compensation is introduced by this increment.
+
+## Offline visual comparison (development branch)
+
+The visualization is `tools/audio-calibration-comparison.html`. Open it locally in a browser after generating `comparison.json` with the CLI. Load that JSON using the file picker. The dashboard displays separately grouped physical-path measurements by network, singer count and route, with median and P95 delay bars, valid/failed counts and individual session rows. It does not request network access or upload recordings. Grouped statistics are calculated by the CLI from individual trials; the viewer reads the prepared result and validates basic structure. Neither independently verifies the wiring/consent of the captured audio nor determines whether singers were musically synchronized. Different routes, devices and codecs must not be interpreted as pure network-effect comparisons.
+
+For real rehearsal decisions, keep a signed technician checklist of physical equipment, consenting participants, trial count, capture method and any observed dropouts alongside the exported comparison. Keep the production conductor dashboard unchanged until independent end-to-end calibration has been performed and reviewed.
