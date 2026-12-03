@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>ChoirCore | Offline Audio Calibration Workbench</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color-scheme:light;background:#f4f7fb;color:#182638}
+body{margin:0}header{padding:28px max(20px,calc((100vw - 1050px)/2));background:#142a48;color:white}
+header h1{margin:0 0 8px;font-size:1.75rem}header p{margin:0;color:#d9e6f5}
+main{max-width:1050px;margin:auto;padding:24px 18px 64px;display:grid;gap:20px}
+section{border:1px solid #dce5ef;border-radius:16px;background:white;padding:22px;box-shadow:0 4px 20px #142a480b}
+h2{margin:0 0 12px;font-size:1.2rem}p{line-height:1.55}small,.subtle{color:#4e6075}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}label{font-size:.9rem;font-weight:600;display:grid;gap:5px}
+input,select,textarea{box-sizing:border-box;font:inherit;width:100%;border:1px solid #9faebf;border-radius:8px;padding:10px;background:white;color:#182638}
+textarea{min-height:90px;resize:vertical}
+button{border:0;border-radius:8px;background:#154f91;color:white;font:inherit;font-weight:600;padding:11px 18px;cursor:pointer}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #79b8ff}
+.actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:16px 0}
+.stat{padding:16px;background:#f1f6fb;border-radius:10px}.stat strong{font-size:1.5rem;display:block}.stat span{font-size:.86rem}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;border-bottom:1px solid #e2e8f0;font-size:.9rem}
+.table-wrap{overflow-x:auto}.message{font-weight:600;min-height:1.5rem}.warn{color:#8b4200}.ok{color:#155d39}.error{color:#a91f2a}
+code{word-break:break-word}ol li{margin:.45rem 0}footer{color:#52637a;font-size:.85rem}
+</style>
+</head>
+<body>
+<header><h1>ChoirCore · Audio Calibration Workbench</h1><p>Offline technician workflow · Physical-path measurements only · No server connections</p></header>
+<main>
+<section>
+<h2>1. Prepare a measured rehearsal session</h2>
+<p class="subtle">Create a local session manifest for synchronized two-channel recordings. This page does not access the microphone or transmit files. Consent must be confirmed independently.</p>
+<form id="session-form">
+<div class="grid">
+<label>Session ID<input id="sessionId" required pattern="[-_a-zA-Z0-9]{3,64}" maxlength="64" placeholder="choircore_test_001"></label>
+<label>Capture date/time (UTC)<input id="capturedAt" type="datetime-local" required></label>
+<label>Network<select id="network"><option value="wifi">Wi-Fi</option><option value="lan">LAN</option><option value="cellular">Cellular</option><option value="mixed">Mixed</option><option value="other">Other</option></select></label>
+<label>Number of participants<input id="participantCount" type="number" min="2" max="10000" step="1" value="2" required></label>
+<label>Sender device<input id="senderDevice" required maxlength="200" placeholder="Laptop, wired audio interface"></label>
+<label>Receiver device<input id="receiverDevice" required maxlength="200" placeholder="Phone, wired headphone output"></label>
+<label>Recording interface<input id="recordingInterface" required maxlength="200" placeholder="One synchronized stereo ADC"></label>
+<label>Physical signal path<input id="route" required maxlength="200" placeholder="Sender input to receiver headphone out"></label>
+</div>
+<p><label>Recording filenames, one stereo PCM16 WAV per line<textarea id="recordings" required spellcheck="false" placeholder="trial01.wav&#10;trial02.wav"></textarea></label></p>
+<p><label>Session notes<textarea id="notes" maxlength="2000" placeholder="Codec, browser versions, distances and local test conditions"></textarea></label></p>
+<label><span><input id="consentConfirmed" type="checkbox" style="width:auto"> I confirm all necessary recording consent has been obtained.</span></label>
+<div class="actions"><button type="submit">Save session.json</button><span id="manifest-status" class="message" role="status" aria-live="polite"></span></div>
+</form>
+</section>
+<section>
+<h2>2. Analyze recordings locally</h2>
+<p>Place <code>session.json</code> next to the WAV files, then run the offline Node.js analyzer from your project checkout:</p>
+<p><code>node tools/audio-calibration-session.mjs /path/to/session.json &gt; /path/to/session-report.json</code></p>
+<p class="subtle">Audio signals require two channels sampled by the same interface. Record a distinctive reference pulse on the left and its remote received return on the right. This utility does not synchronize clocks between computers.</p>
+</section>
+<section>
+<h2>3. Open and inspect the measured report</h2>
+<label>Choose a generated session-report.json<input id="report-file" type="file" accept=".json,application/json"></label>
+<div id="report-status" class="message" role="status" aria-live="polite"></div>
+<div id="report" hidden>
+<h3 id="report-heading"></h3>
+<div id="stats" class="stats"></div>
+<p id="report-context"></p>
+<p id="report-warning" class="warn"></p>
+<div class="table-wrap"><table><thead><tr><th>Trial</th><th>Delay (ms)</th><th>Correlation</th><th>Result</th></tr></thead><tbody id="trial-rows"></tbody></table></div>
+<p class="subtle">Never identify these values as automatically measured microphone-to-ear delay or proof of synchronized singing. Do not share a report containing personal or identifying metadata without authorization.</p>
+</div>
+</section>
+<footer>Offline workbench — no CDN, analytics, remote scripts or external endpoints. Production ChoirCore is not modified by using this page.</footer>
+</main>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+function downloadJson(name,data){
+ const blob=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'});
+ const url=URL.createObjectURL(blob);
+ const link=document.createElement('a');link.href=url;link.download=name;
+ document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function utcFromLocal(value){
+ const date=new Date(value);
+ if(!Number.isFinite(date.getTime()))throw Error('Select a valid capture time');
+ return date.toISOString();
+}
+function cleanRecordings(value){
+ const files=value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+ if(files.length<1||files.length>100)throw Error('Enter 1–100 filenames');
+ for(const file of files){
+   if(file.length>500||file.startsWith('/')||file.includes('\\')||file.split('/').some(p=>p==='..'||p==='.')||/^[A-Za-z]:/.test(file))
+     throw Error('Recording paths must be relative to the manifest folder without parent-directory access');
+ }
+ return files;
+}
+byId('session-form').addEventListener('submit',event=>{
+ event.preventDefault();
+ const status=byId('manifest-status');status.className='message';
+ try{
+   const manifest={
+     sessionId:byId('sessionId').value.trim(),
+     capturedAt:utcFromLocal(byId('capturedAt').value),
+     route:byId('route').value.trim(),
+     senderDevice:byId('senderDevice').value.trim(),
+     receiverDevice:byId('receiverDevice').value.trim(),
+     recordingInterface:byId('recordingInterface').value.trim(),
+     network:byId('network').value,
+     participantCount:Number(byId('participantCount').value),
+     consentConfirmed:byId('consentConfirmed').checked,
+     notes:byId('notes').value.trim(),
+     recordings:cleanRecordings(byId('recordings').value)
+   };
+   if(!manifest.consentConfirmed)throw Error('Recording consent must be confirmed');
+   if(!Number.isSafeInteger(manifest.participantCount)||manifest.participantCount<2)throw Error('Enter a valid participant count');
+   downloadJson('session.json',manifest);
+   status.textContent='Session manifest saved to this device';status.classList.add('ok');
+ }catch(error){status.textContent=error.message;status.classList.add('error');}
+});
+const makeCell=(row,value)=>{const td=document.createElement('td');td.textContent=String(value);row.append(td);};
+const stat=(name,value)=>{
+ const item=document.createElement('div');item.className='stat';
+ const number=document.createElement('strong');number.textContent=String(value);
+ const label=document.createElement('span');label.textContent=name;
+ item.append(number,label);return item;
+};
+function presentReport(data){
+ if(!data||data.reportVersion!==1||!data.session||!data.summary||!Array.isArray(data.summary.results)||!Array.isArray(data.summary.failureDetails))throw Error('Unsupported or malformed ChoirCore session report');
+ const s=data.summary;
+ if(!Number.isSafeInteger(s.trials)||s.trials<1||!Number.isSafeInteger(s.successes)||!Number.isSafeInteger(s.failures)||s.trials!==s.successes+s.failures||s.results.length!==s.successes||s.failureDetails.length!==s.failures)throw Error('Inconsistent trial counts');
+ for(const key of ['minMs','medianMs','p95Ms','maxMs'])if(s[key]!==null&&(!Number.isFinite(s[key])||s[key]<0))throw Error('Invalid latency statistics');
+ if(s.successes===0&&['minMs','medianMs','p95Ms','maxMs'].some(key=>s[key]!==null))throw Error('Failed measurements cannot include latency statistics');
+ for(const result of s.results)if(!Number.isFinite(result.delayMs)||result.delayMs<0||!Number.isFinite(result.correlation)||result.correlation<0||result.correlation>1||!Number.isSafeInteger(result.index)||result.index<1||result.index>s.trials)throw Error('Malformed trial');
+ const stats=byId('stats');stats.replaceChildren();
+ for(const [name,value] of [['Valid trials',s.successes],['Failed trials',s.failures],['Median delay',s.medianMs===null?'—':s.medianMs+' ms'],['P95 delay',s.p95Ms===null?'—':s.p95Ms+' ms'],['Minimum',s.minMs===null?'—':s.minMs+' ms'],['Maximum',s.maxMs===null?'—':s.maxMs+' ms']])stats.append(stat(name,value));
+ byId('report-heading').textContent='Session '+String(data.session.id??'(unknown)');
+ byId('report-context').textContent='Network: '+String(data.session.network??'unknown')+' · Participants: '+String(data.session.participantCount??'?')+' · Route: '+String(data.session.route??'unspecified');
+ byId('report-warning').textContent=s.sufficientTrialCount?'Trial count requirement met; independent physical validation is still required.':'Fewer than 20 valid trials: collect additional synchronized captures before drawing conclusions.';
+ const tbody=byId('trial-rows');tbody.replaceChildren();
+ const rows=[...s.results.map(r=>({index:r.index,delay:r.delayMs,correlation:r.correlation,status:'Measured'})),...s.failureDetails.map(f=>({index:f.index,delay:'—',correlation:'—',status:'Failed: '+String(f.reason).slice(0,200)}))].sort((a,b)=>a.index-b.index);
+ for(const r of rows){const tr=document.createElement('tr');makeCell(tr,r.index);makeCell(tr,r.delay);makeCell(tr,r.correlation);makeCell(tr,r.status);tbody.append(tr);}
+ byId('report').hidden=false;
+}
+byId('report-file').addEventListener('change',async event=>{
+ const status=byId('report-status');status.className='message';byId('report').hidden=true;
+ try{
+  const file=event.target.files?.[0];if(!file)return;
+  if(file.size>2_000_000)throw Error('Report file exceeds 2 MB');
+  const parsed=JSON.parse(await file.text());presentReport(parsed);
+  status.textContent='Local report loaded. No data was uploaded.';status.classList.add('ok');
+ }catch(error){status.textContent=error.message;status.classList.add('error');}
+});
+</script>
+</body>
+</html>
