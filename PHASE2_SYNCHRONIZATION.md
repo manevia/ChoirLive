@@ -1,0 +1,22 @@
+# Phase 2 — Advanced Choir Rehearsal Synchronization
+
+## First production-safe increment (implemented in source, not deployed)
+- Authenticated `timeSync` request uses ChoirCore's server wall clock after rehearsal join. The client samples three request round trips and selects the lowest-latency midpoint estimate; the UI displays probe RTT and estimated clock offset. This does **not** measure mouth-to-ear latency or eliminate the effects of asymmetric networks.
+- A connected **conductor only** may request a four-beat count-in at 40–220 BPM. The server chooses a start time 4 seconds ahead of its current clock and broadcasts the same absolute timestamp to all connected choir roles. A three-second request throttle limits repeated cues.
+- Each client independently displays a visual countdown, beats 1–4 and **GO** based on its current server offset estimate. Sync is recalibrated every 30 seconds. This is *guidance* for participants—not sample-synchronous transmission, guaranteed ensemble singing, or audio mixing.
+- Existing singer/conductor roles, invite tokens, media ports, recordings, persistent accounts, current audio modes and transports are unchanged. The feature adds signaling actions and a visual UI, without database migrations.
+
+## Acceptance requirements
+1. CI passes: SDK types, frontend, backend, two Docker builds, network and browser media checks.
+2. Confirm live choir rehearsal is finished; preserve the verified SQLite backup and the existing `choircore-accounts:/app/data` mount.
+3. Update **ChoirCore Media** only, verify health, original account counts and the same volume. Then update **ChoirLive Web** only, verifying its health check.
+4. Test two phones on separate networks with 80 BPM. Confirm only the conductor can start the count-in and each participant sees the same numbered beat progression (subject to clock and render jitter).
+5. Test packet loss/rejoin, mobile browser background/foreground, speakerphone vs headphones, and a 10+ participant rehearsal. Do not promise synchronized group singing without independently measuring actual acoustic delay.
+
+## Next Phase 2 milestones (not implemented)
+- Per-user network offset confidence and stale-clock warning; real-time packet-loss/latency dashboard for conductor.
+- Optional local reference track and timed practice accompaniment using Web Audio scheduling, with user-gesture and device-output checks.
+- Measured end-to-end microphone/speaker calibration, compensation controls, section-based monitoring and recording alignment, with explicit opt-in and safe fallbacks.
+- Distributed rehearsal test matrix: mobile/desktop, Wi-Fi/cellular, variable jitter, TURN fallbacks, regional connections and security/load tests.
+
+**No automatically applied latency compensation or promise of globally simultaneous singing.** True live musical coordination requires carefully controlled latency and objective end-to-end measurements.
