@@ -143,6 +143,24 @@ export class ChoirCoreClient {
   }
   return {roundTripMs, jitterMs, packetsLost, packetsReceived};
  }
+ async syncClock(samples=3) {
+  // Select the lowest-RTT sample to minimize network-asymmetry bias.
+  // This is an approximate wall-clock offset, not transport or audio delay.
+  const results=[];
+  for(let i=0;i<samples;i++){
+   const start=Date.now();
+   const response=await this.call('timeSync');
+   const end=Date.now();
+   const roundTripMs=end-start;
+   if(Number.isFinite(response?.serverTime)&&roundTripMs>=0){
+    results.push({offsetMs:response.serverTime-(start+end)/2,roundTripMs});
+   }
+  }
+  if(!results.length)throw Error('No valid server clock samples');
+  results.sort((a,b)=>a.roundTripMs-b.roundTripMs);
+  return results[0];
+ }
+ async countIn(bpm=80,beats=4) { return this.call('countIn',{bpm,beats}); }
  async react(emoji) { return this.call('reaction',{emoji}); }
  async startRecording(revision) { return this.call('startRecording',{consentConfirmed:true,revision}); }
  async stopRecording() { return this.call('stopRecording'); }
