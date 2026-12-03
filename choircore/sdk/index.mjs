@@ -158,7 +158,10 @@ export class ChoirCoreClient {
   }
   if(!results.length)throw Error('No valid server clock samples');
   results.sort((a,b)=>a.roundTripMs-b.roundTripMs);
-  return results[0];
+  const best=results[0];
+  // Spread is diagnostic only: it cannot bound asymmetric one-way delay.
+  const offsets=results.map(sample=>sample.offsetMs);
+  return {...best,sampleCount:results.length,offsetSpreadMs:Math.round((Math.max(...offsets)-Math.min(...offsets))*10)/10};
  }
  async countIn(bpm=80,beats=4) { return this.call('countIn',{bpm,beats}); }
  async reportNetworkQuality(report) { return this.call('reportNetworkQuality',report); }
