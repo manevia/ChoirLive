@@ -326,7 +326,7 @@ wss.on('connection',ws=>{
    const allowedLevel=['good','fair','poor','unknown'];
    const level=allowedLevel.includes(data.level)?data.level:'unknown';
    const numeric=(value,limit)=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=limit?Math.round(value*10)/10:null;
-   const update={level,roundTripMs:numeric(data.roundTripMs,10000),jitterMs:numeric(data.jitterMs,10000),lossPercent:numeric(data.lossPercent,100)};
+   const update={level,roundTripMs:numeric(data.roundTripMs,10000),jitterMs:numeric(data.jitterMs,10000),lossPercent:numeric(data.lossPercent,100),bufferDelayMs:numeric(data.bufferDelayMs,10000)};
    peer.quality={...peer.quality,...Object.fromEntries(Object.entries(update).filter(([_,value])=>value!==null)),updatedAt:Date.now()};
    peer.lastQualityReport=now;
    reply(ws,id,{ok:true});return;
