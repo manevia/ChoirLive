@@ -1,0 +1,22 @@
+name: Audio loopback calibration tests
+on:
+  push:
+    branches:
+      - feature/audio-loopback-calibration-20261203
+  pull_request:
+    paths:
+      - 'tools/audio-loopback-calibration.mjs'
+      - 'test/audio-loopback-calibration.test.mjs'
+      - '.github/workflows/audio-loopback-calibration.yml'
+jobs:
+  calibration:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify physical-path calibration measurement
+        run: node --test test/audio-loopback-calibration.test.mjs
