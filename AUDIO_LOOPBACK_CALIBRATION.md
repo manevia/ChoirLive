@@ -27,3 +27,13 @@ Input is standard stereo 16-bit PCM RIFF/WAV, 8–192 kHz. Left channel is the r
 4. Repeat with 2, 5 and 10+ simultaneous singers where infrastructure allows. Listen for echo, clipping, dropouts, drift, feedback and phase issues.
 5. Keep receive jitter-buffer delay, WebRTC RTT, packet loss, and physical-path loopback results **separately labeled** in any dashboard.
 6. Do not activate auto-compensation, change persistent data, deploy or promise near-zero latency based on this utility. Review CI, rehearsal status, existing backups and both application health checks before any later production release.
+
+## Repeated-trial summary (implemented on development branch)
+Use a **separate synchronized stereo capture file per transmission** to obtain a repeatable performance profile:
+
+```bash
+node tools/audio-calibration-report.mjs recordings/trial-*.wav
+node --test test/audio-loopback-calibration.test.mjs test/audio-calibration-report.test.mjs
+```
+
+The report produces successful trial count, failed trial count with reasons, minimum, median, interpolated p95, maximum, and per-trial delay/correlation. It flags the minimum 20 **valid** trial recommendation; that flag does not itself authorize production release. Statistics are not fabricated if all trials fail. Record equipment, cable length, interface and browser versions, mobile/desktop, network type, codec, server location, room participant count and any acoustic route separately for reproducibility. Trial recordings contain audio: store and share them only with consent; do not commit recordings to GitHub. Report numbers must be labeled *measured physical-path latency* and never confused with receive-buffer telemetry or globally synchronized group performance.
