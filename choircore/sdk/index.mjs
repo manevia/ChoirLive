@@ -161,6 +161,9 @@ export class ChoirCoreClient {
   return results[0];
  }
  async countIn(bpm=80,beats=4) { return this.call('countIn',{bpm,beats}); }
+ async reportNetworkQuality(report) { return this.call('reportNetworkQuality',report); }
+ async reportClockQuality(probeRttMs) { return this.call('reportClockQuality',{probeRttMs}); }
+ async networkDashboard() { return this.call('networkDashboard'); }
  async react(emoji) { return this.call('reaction',{emoji}); }
  async startRecording(revision) { return this.call('startRecording',{consentConfirmed:true,revision}); }
  async stopRecording() { return this.call('stopRecording'); }
