@@ -11,7 +11,10 @@ function token(overrides={}){
 }
 const valid=token();
 assert.equal(admission.hasOrigin(origin),true);
-assert.deepEqual(admission.admit({origin,room,token:valid}),{issuer:'matee',subject:'member1',name:'Beta Member',role:'singer'});
+assert.deepEqual(admission.admit({origin,room,token:valid}),{issuer:'matee',subject:'member1',name:'Beta Member',role:'singer',media:'voice'});
+assert.equal(admission.admit({origin,room,token:token({media:'video'})}).media,'video');
+assert.equal(admission.admit({origin,room,token:token({media:'voice'})}).media,'voice');
+assert.throws(()=>admission.admit({origin,room,token:token({media:'invalid'})}),/Unauthorized/);
 assert.throws(()=>admission.admit({origin,room,token:valid}),/Unauthorized/);
 assert.equal(admission.admit({origin,room,token:token({role:'observer'})}).role,'engineer');
 assert.throws(()=>admission.admit({origin,room,token:token({exp:now})}),/Unauthorized/);

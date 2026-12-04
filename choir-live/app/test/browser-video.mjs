@@ -15,9 +15,9 @@ let browser;
 const stop=()=>{vite.kill('SIGTERM');server.kill('SIGTERM');};
 const watchdog=setTimeout(()=>{console.error('Application video acceptance timed out');stop();process.exit(1)},110000);
 const room='APP-matee-video-test';
-function token(sub,role){
+function token(sub,role,media='video',roomId=room){
  const now=Math.floor(Date.now()/1000),encode=obj=>Buffer.from(JSON.stringify(obj)).toString('base64url');
- const data=encode({alg:'EdDSA',typ:'JWT'})+'.'+encode({iss:'matee',aud:'choircore',sub,jti:randomUUID(),room,name:sub==='video-sender'?'Video Sender':'Video Receiver',role,iat:now,exp:now+120});
+ const data=encode({alg:'EdDSA',typ:'JWT'})+'.'+encode({iss:'matee',aud:'choircore',sub,jti:randomUUID(),room:roomId,name:sub==='video-sender'?'Video Sender':'Video Receiver',role,media,iat:now,exp:now+120});
  return data+'.'+sign(null,Buffer.from(data),keys.privateKey).toString('base64url');
 }
 try{
@@ -56,7 +56,14 @@ try{
  await receiver.waitForFunction(id=>window.choirMediaTest.events.some(event=>event.event==='trackClosed'&&event.producerId===id),screen,{timeout:10000});
  assert.ok((await receiver.evaluate(id=>window.choirMediaTest.videoPackets(id),camera))>=20);
  await sender.evaluate(id=>window.choirMediaTest.stopVideo(id),camera);
+ // A voice room stays audio-only even when application video is globally enabled.
+ const voice=await browser.newPage(),other=await browser.newPage(),voiceRoom='APP-matee-voice-test';
+ for(const page of [voice,other]){await page.goto(origin+'/media-test.html');await page.waitForFunction(()=>window.choirMediaTest?.ready,{timeout:15000});}
+ await voice.evaluate(args=>window.choirMediaTest.join(args),{url,room:voiceRoom,token:token('voice-member','participant','voice',voiceRoom)});
+ await assert.rejects(voice.evaluate(()=>window.choirMediaTest.publishVideo('camera')),/Unsupported publication source/);
+ await assert.rejects(other.evaluate(args=>window.choirMediaTest.join(args),{url,room:voiceRoom,token:token('video-member','participant','video',voiceRoom)}),/Application room media mismatch/);
+ await voice.evaluate(()=>window.choirMediaTest.leave());await voice.close();await other.close();
  await Promise.all([sender.evaluate(()=>window.choirMediaTest.leave()),receiver.evaluate(()=>window.choirMediaTest.leave())]);
- console.log('APPLICATION VIDEO PASS: participant camera and synthetic presentation RTP; source metadata, layer request and independent track closure');
+ console.log('APPLICATION VIDEO PASS: participant camera and synthetic presentation RTP; source metadata, layer request, independent track closure and voice-room isolation');
 }catch(error){console.error('APPLICATION VIDEO FAILED:',error.message,logs);process.exitCode=1;}
 finally{await browser?.close();stop();clearTimeout(watchdog);await sleep(350);process.exit(process.exitCode||0);}

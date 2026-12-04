@@ -60,9 +60,10 @@ export function createApplicationAdmission(raw,allowedOrigins,{clock=()=>Math.fl
  function admit({origin,room,token}){
   const {app,claims,now}=verified(token,()=>origins.get(origin),'choircore',120);
   if(claims.room!==room||typeof claims.name!=='string'||claims.name.length>64||
-     typeof claims.role!=='string'||!Object.hasOwn(ROLE,claims.role))return fail();
+     typeof claims.role!=='string'||!Object.hasOwn(ROLE,claims.role)||
+     (claims.media!==undefined&&!['voice','video'].includes(claims.media)))return fail();
   if(ledger.isRevoked(app.issuer,room,claims.sub,now)||!ledger.claim(app.issuer,claims.jti,claims.exp,now,maxNonces))return fail();
-  return {subject:claims.sub,name:claims.name,role:ROLE[claims.role],issuer:app.issuer};
+  return {subject:claims.sub,name:claims.name,role:ROLE[claims.role],issuer:app.issuer,media:claims.media??'voice'};
  }
  function revoke(token){
   const {app,claims,now}=verified(token,claims=>typeof claims.iss==='string'?apps.get(claims.iss):undefined,'choircore-control',30);
