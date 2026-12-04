@@ -1,6 +1,7 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {invitationLink,roles,sessionRequest,type Session,type InvitationRole} from './sessionInvitations';
 import './ChoirRoom.css';
+import {parseActivationFragment,type ActivationInvite} from './activationInvitation';
 type Workspace={email:string;workspaceId:string;workspaceName:string;active:boolean};
 type Login=Workspace&{authToken:string};
 type Listing=Pick<Session,'room'|'title'|'startsAt'|'expiresAt'>&{status:'active'|'scheduled'};
@@ -11,11 +12,6 @@ function activationLink(workspaceId:string,token:string){
  url.searchParams.set('view','workspace');
  url.hash=new URLSearchParams({activate:token,workspace:workspaceId}).toString();
  return url.href;
-}
-function incomingActivation(){
- const params=new URLSearchParams(window.location.hash.slice(1));
- const token=params.get('activate'),workspaceId=params.get('workspace');
- return token&&/^[A-Za-z0-9_-]{43}$/.test(token)&&workspaceId&&/^[0-9a-f-]{36}$/.test(workspaceId)?{token,workspaceId}:null;
 }
 export default function SessionManager(){
  const [mode,setMode]=useState<'login'|'register'>('login');
@@ -35,12 +31,28 @@ export default function SessionManager(){
  const [approvalId,setApprovalId]=useState('');
  const [adminCode,setAdminCode]=useState('');
  const [issuedLink,setIssuedLink]=useState('');
- const [activationInvite,setActivationInvite]=useState(incomingActivation);
- const redeemed=useRef('');
- useEffect(()=>{
-  const onHash=()=>setActivationInvite(incomingActivation());
-  window.addEventListener('hashchange',onHash);
-  return()=>window.removeEventListener('hashchange',onHash);
+ const [activationInvite,setActivationInvite]=useState<ActivationInvite|null>(null);
+ const attempted=useRef(false);
+ useLayoutEffect(()=>{
+  const capture=()=>{
+   const parsed=parseActivationFragment(window.location.hash);
+   if(!parsed.handled)return;
+   // Keep the invitation only in memory. Scrub even malformed activation
+   // fragments before any sign-in or network request can use the token.
+   try{
+    window.history.replaceState(window.history.state,'',window.location.pathname+window.location.search);
+   }catch{
+    setActivationInvite(null);
+    setStatus('Unable to clear the private invitation URL. Reopen the original link in a supported browser.');
+    return;
+   }
+   attempted.current=false;
+   setActivationInvite(parsed.invite);
+   if(!parsed.invite)setStatus('Invalid activation link. Request a fresh link from your administrator.');
+  };
+  capture();
+  window.addEventListener('hashchange',capture);
+  return()=>window.removeEventListener('hashchange',capture);
  },[]);
  const update=async (authToken:string)=>{
   const [workspace,list,past]=await Promise.all([sessionRequest<Workspace>('workspace',{authToken}),sessionRequest<Listing[]>('listSessions',{authToken}),sessionRequest<Past[]>('rehearsalHistory',{authToken})]);
@@ -52,16 +64,12 @@ export default function SessionManager(){
  };
  useEffect(()=>{
   if(busy||!account||account.active||!activationInvite||account.workspaceId!==activationInvite.workspaceId)return;
-  if(redeemed.current===activationInvite.token)return;
-  redeemed.current=activationInvite.token;
+  if(attempted.current)return;
+  attempted.current=true;
   void perform(async()=>{
    await sessionRequest('redeemActivationLink',{authToken:account.authToken,token:activationInvite.token});
-   // Remove a successfully redeemed secret before publishing the active state
-   // to avoid rendering the new workspace while its activation token persists.
-   const clean=new URL(window.location.href);
-   clean.hash='';
-   window.history.replaceState(null,'',clean.toString());
-   setActivationInvite(null);
+   // The fragment was removed before sign-in; discard the in-memory token now.
+   setActivationInvite(current=>current?.token===activationInvite.token?null:current);
    await update(account.authToken);
    setStatus('Workspace activated securely. You can now create rehearsal sessions.');
   });
