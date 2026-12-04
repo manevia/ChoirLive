@@ -5,18 +5,23 @@ let microphone;
 let producer;
 const log = [];
 const videoSources=new Map();
+const remoteVideos=new Map();
 window.choirMediaTest = {
   ready: true,
   get events() { return [...log]; },
   get receivedTrackCount() { return tracks.filter(t => t.readyState === 'live').length; },
   get publishedTrackId() { return producer?.id || null; },
-  async join({url, room, name, secret, token, role='singer', publish=false}) {
+  async join({url, room, name, secret, token, role='singer', publish=false, render=false}) {
     client = new ChoirCoreClient(url, {timeoutMs:18000});
     client.on('track', ({track, producerId,source,participantId}) => {
       tracks.push(track);
       log.push({event:'track', producerId, kind:track.kind,source,participantId});
+      if(render&&track.kind==='video'){
+        const video=document.createElement('video');video.muted=true;video.autoplay=true;video.playsInline=true;video.width=160;video.height=90;
+        video.srcObject=new MediaStream([track]);document.body.append(video);remoteVideos.set(producerId,video);void video.play().catch(()=>{});
+      }
     });
-    client.on('trackClosed', ({producerId}) => log.push({event:'trackClosed',producerId}));
+    client.on('trackClosed', ({producerId}) => { log.push({event:'trackClosed',producerId});const video=remoteVideos.get(producerId);if(video){video.srcObject=null;video.remove();remoteVideos.delete(producerId);} });
     client.on('error', error => log.push({event:'error', message:String(error)}));
     client.on('disconnected', () => log.push({event:'disconnected'}));
     await client.connect(token===undefined?{room,name,secret,role,section:'Alto'}:{room,token});
@@ -64,7 +69,21 @@ window.choirMediaTest = {
   },
   async quality(id,layer){return client.setVideoQuality(id,layer);},
   async stats() { return client.getNetworkStats(); },
+  async mediaStats() {
+    const entries=await Promise.all([...client.consumers].map(async ([producerId,consumer])=>{
+      const report=await consumer.getStats();
+      let bytes=0,packets=0,lost=0,frames=0,jitterMs=0;
+      for(const value of report.values())if(value.type==='inbound-rtp'){
+        bytes+=value.bytesReceived||0;packets+=value.packetsReceived||0;
+        lost+=Math.max(0,value.packetsLost||0);frames+=value.framesDecoded||0;
+        jitterMs=Math.max(jitterMs,(value.jitter||0)*1000);
+      }
+      return {producerId,kind:consumer.track.kind,bytes,packets,lost,frames,jitterMs};
+    }));
+    return {entries,network:await client.getNetworkStats()};
+  },
   async leave() {
+    for(const video of remoteVideos.values()){video.srcObject=null;video.remove();}remoteVideos.clear();
     for(const [id,fixture] of videoSources){clearInterval(fixture.interval);fixture.stream.getTracks().forEach(t=>t.stop());videoSources.delete(id);}
     producer?.close();
     microphone?.getTracks().forEach(t=>t.stop());
