@@ -1,7 +1,7 @@
 import {createPublicKey,verify} from 'node:crypto';
 
 export const APP_ROOM_PREFIX='APP-';
-export const APPLICATION_ACTIONS=new Set(['participants','timeSync','reportNetworkQuality','reportClockQuality','networkDashboard','createTransport','connectTransport','produce','consume','resumeConsumer','leave']);
+export const APPLICATION_ACTIONS=new Set(['participants','timeSync','reportNetworkQuality','reportClockQuality','networkDashboard','createTransport','connectTransport','produce','consume','resumeConsumer','closeProducer','setVideoQuality','leave']);
 const ROLE=Object.freeze({host:'conductor',participant:'singer',observer:'engineer'});
 const fail=()=>{throw Error('Unauthorized application admission');};
 const slug=/^[a-z][a-z0-9-]{0,15}$/;
@@ -19,7 +19,7 @@ function parse(value){try{return JSON.parse(decode(value).toString('utf8'));}cat
  * Private signing keys stay with each issuer; only public verification keys are configured here.
  * Replay tracking is process-local; do not enable multi-worker admissions until shared replay/revocation is in place.
  */
-export function createApplicationAdmission(raw,allowedOrigins,{clock=()=>Math.floor(Date.now()/1000),maxNonces=20000}={}){
+export function createApplicationAdmission(raw,allowedOrigins,{clock=()=>Math.floor(Date.now()/1000),maxNonces=20000,allowTestLoopback=false}={}){
  const apps=new Map(),origins=new Map(),seen=new Map();
  if(raw){
   let specs;try{specs=JSON.parse(raw);}catch{throw Error('Invalid application admission configuration');}
@@ -29,7 +29,8 @@ export function createApplicationAdmission(raw,allowedOrigins,{clock=()=>Math.fl
     const {issuer,origin,publicKey}=spec;
     if(typeof issuer!=='string'||!slug.test(issuer)||apps.has(issuer)||origins.has(origin)||typeof origin!=='string'||!allowedOrigins.has(origin))throw Error();
     const parsed=new URL(origin);
-    if(parsed.protocol!=='https:'||parsed.origin!==origin)throw Error();
+    const testLoopback=allowTestLoopback&&parsed.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(parsed.hostname);
+    if((parsed.protocol!=='https:'&&!testLoopback)||parsed.origin!==origin)throw Error();
     if(typeof publicKey!=='string'||publicKey.length>200||!/^[A-Za-z0-9+/]+={0,2}$/.test(publicKey))throw Error();
     const key=createPublicKey({key:Buffer.from(publicKey,'base64'),format:'der',type:'spki'});
     if(key.asymmetricKeyType!=='ed25519')throw Error();
