@@ -152,17 +152,17 @@ try{
  console.log('PHASE 2 TIMING PASS: conductor-only timed count-in broadcast and clock probe',timing);
  // Verify that a registered choir owner can activate with an administrator-issued
  // single-use link after signing in, without ever entering a platform secret.
- const ownerPage=await browser.newPage();
- await ownerPage.goto(base+'/?view=workspace');
- await ownerPage.getByRole('button',{name:'Create an account'}).click();
- await ownerPage.getByLabel('Email').fill('activation-owner@example.test');
- await ownerPage.getByLabel('Password').fill('disposable-activation-owner-password');
- await ownerPage.getByLabel('Choir or organization name').fill('Activation Test Choir');
- await ownerPage.getByRole('button',{name:'Register workspace'}).click();
- const idText=await ownerPage.getByText(/^Workspace ID:/).textContent({timeout:15000});
+ const registrationPage=await browser.newPage();
+ await registrationPage.goto(base+'/?view=workspace');
+ await registrationPage.getByRole('button',{name:'Create an account'}).click();
+ await registrationPage.getByLabel('Email').fill('activation-owner@example.test');
+ await registrationPage.getByLabel('Password').fill('disposable-activation-owner-password');
+ await registrationPage.getByLabel('Choir or organization name').fill('Activation Test Choir');
+ await registrationPage.getByRole('button',{name:'Register workspace'}).click();
+ const idText=await registrationPage.getByText(/^Workspace ID:/).textContent({timeout:15000});
  const workspaceId=idText?.match(/[0-9a-f]{8}-[0-9a-f-]{27,}/)?.[0];
  if(!workspaceId)throw Error('Workspace ID not shown after registration: '+idText);
- const activation=await ownerPage.evaluate(async({url,id})=>new Promise((resolve,reject)=>{
+ const activation=await registrationPage.evaluate(async({url,id})=>new Promise((resolve,reject)=>{
   const ws=new WebSocket(url);
   const timer=setTimeout(()=>{ws.close();reject(Error('Approval link timed out'));},8000);
   ws.onopen=()=>ws.send(JSON.stringify({id:1,action:'createActivationLink',data:{workspaceId:id,adminCode:'disposable-platform-admin-code-for-ci-tests'}}));
@@ -171,10 +171,13 @@ try{
  }),{url:wsUrl,id:workspaceId});
  if(!activation?.token)throw Error('No one-use activation link returned');
  const activationHash=new URLSearchParams({activate:activation.token,workspace:workspaceId}).toString();
+ await registrationPage.close();
+ // Use a fresh page instead of reloading a fragment-only SPA navigation.
+ // The application must remove the private fragment before authentication.
+ const ownerPage=await browser.newPage();
  await ownerPage.goto(base+'/?view=workspace#'+activationHash);
- // A fragment-only navigation preserves SPA state; reload to simulate the
- // choir owner opening the activation link in a fresh browser session.
- await ownerPage.reload();
+ await ownerPage.getByLabel('Email').waitFor({timeout:10000});
+ await ownerPage.waitForFunction(()=>window.location.hash==='',null,{timeout:8000});
  await ownerPage.getByLabel('Email').fill('activation-owner@example.test');
  await ownerPage.getByLabel('Password').fill('disposable-activation-owner-password');
  await ownerPage.getByRole('button',{name:'Sign in',exact:true}).click();
