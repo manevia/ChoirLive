@@ -78,8 +78,13 @@ try {
  assert.equal(roster.data?.participants[0].id,'beta-observer');
  assert.match((await request(app,303,'produce',{kind:'audio'})).error,/receive-only/);
  assert.match((await request(app,304,'cue',{message:'test'})).error,/Action unavailable/);
- assert.equal((await request(app,305,'leave')).data?.ok,true);
- app.terminate();
+ const commandBody=encode({alg:'EdDSA',typ:'JWT'})+'.'+encode({iss:'matee',aud:'choircore-control',sub:'beta-observer',jti:randomUUID(),room:appRoom,action:'revoke',iat:now,exp:now+30});
+ const command=commandBody+'.'+sign(null,Buffer.from(commandBody),appKeys.privateKey).toString('base64url');
+ const closed=new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('Revoked participant did not close')),3000);app.once('close',()=>{clearTimeout(timeout);resolve();});});
+ const revoked=await fetch('http://127.0.0.1:'+port+'/v1/control/revoke',{method:'POST',headers:{Authorization:'Bearer '+command}});
+ assert.equal(revoked.status,200);
+ assert.equal((await revoked.json()).ok,true);
+ await closed;
  }
  const host=await connect(origin);
  const created=await request(host,100,'createSession',{hostCode:codeConductor,title:'Choir practice',minutes:60});

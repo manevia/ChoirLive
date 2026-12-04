@@ -5,6 +5,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import * as mediasoup from 'mediasoup';
 import {createAccounts} from './accounts.mjs';
 import {createApplicationAdmission,APP_ROOM_PREFIX,APPLICATION_ACTIONS} from './applicationAdmission.mjs';
+import {createApplicationLedger} from './applicationLedger.mjs';
 import {selectPublicationSource,preferredVideoLayers} from './mediaPolicy.mjs';
 const accounts=createAccounts();
 const port = Number(process.env.PORT || 8090);
@@ -35,6 +36,7 @@ orphanCleanup.unref();
 const mediaCodecs = [{kind:'audio',mimeType:'audio/opus',clockRate:48000,channels:2,parameters:{useinbandfec:1}}];
 const applicationVideoEnabled=process.env.CHOIRCORE_ENABLE_APPLICATION_VIDEO==='1';
 const videoCodecs=[{kind:'video',mimeType:'video/VP8',clockRate:90000},{kind:'video',mimeType:'video/H264',clockRate:90000,parameters:{'packetization-mode':1,'level-asymmetry-allowed':1,'profile-level-id':'42e01f'}}];
+let controlWindow=Date.now(),controlRequests=0;
 const choirMark = readFileSync(new URL('./choir-mark.svg', import.meta.url));
 const server = http.createServer((req,res)=>{
  const pathname = new URL(req.url || '/', 'http://localhost').pathname;
@@ -45,6 +47,25 @@ const server = http.createServer((req,res)=>{
  if (req.method === 'GET' && (pathname === '/health' || pathname === '/ready')) {
   res.writeHead(200, {'content-type':'application/json','cache-control':'no-store'});
   res.end(JSON.stringify({service:'ChoirCore',status:'ok'}));return;
+ }
+ if(req.method==='POST'&&pathname==='/v1/control/revoke'){
+  const now=Date.now();
+  if(now-controlWindow>=10000){controlWindow=now;controlRequests=0;}
+  const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
+  if(++controlRequests>100){send(429,{error:'Control service busy'});return;}
+  // Server-to-server only. No URL parameters, request body, or browser credentials.
+  const authorization=req.headers.authorization;
+  if(req.url!=='/v1/control/revoke'||req.headers.origin||req.headers['transfer-encoding']||(req.headers['content-length']&&req.headers['content-length']!=='0')||
+     typeof authorization!=='string'||!authorization.startsWith('Bearer ')||authorization.length>4103){send(401,{error:'Unauthorized'});return;}
+  try{
+   const revoked=applicationAdmission.revoke(authorization.slice(7));
+   const room=rooms.get(revoked.room);
+   if(room?.application)for(const participant of [...room.peers]){
+    if(participant.memberId===revoked.subject){closePeer(participant);participant.ws.close(1008,'Application membership revoked');}
+   }
+   send(200,{ok:true});
+  }catch{send(401,{error:'Unauthorized'});}
+  return;
  }
  res.writeHead(404, {'content-type':'application/json','cache-control':'no-store'});
  res.end(JSON.stringify({error:'Not found'}));
@@ -61,7 +82,7 @@ const allowedOrigins = new Set((process.env.CHOIRCORE_ALLOWED_ORIGINS || '').spl
 if (process.env.NODE_ENV === 'production' && allowedOrigins.size === 0) {
  throw new Error('CHOIRCORE_ALLOWED_ORIGINS must be configured in production');
 }
-const applicationAdmission=createApplicationAdmission(process.env.CHOIRCORE_APPLICATIONS_JSON,allowedOrigins,{allowTestLoopback:process.env.NODE_ENV==='test'});
+const applicationAdmission=createApplicationAdmission(process.env.CHOIRCORE_APPLICATIONS_JSON,allowedOrigins,{allowTestLoopback:process.env.NODE_ENV==='test',ledger:createApplicationLedger()});
 // Rate limits are based on the actual TCP peer, not an untrusted forwarded header.
 const MAX_AUTH_FAILURES = Number(process.env.MAX_AUTH_FAILURES || 10);
 const AUTH_WINDOW_MS = 60000;
@@ -317,6 +338,7 @@ wss.on('connection',(ws,req)=>{
    const selectedRoom = await getRoom(data.room);
    if (socketClosed || ws.readyState !== WebSocket.OPEN) throw Error('Connection closed');
    if(isSession&&(sessions.get(data.room)!==session||session.expiresAt<=Date.now()))throw Error('This rehearsal invitation has expired or ended');
+   if(application&&applicationAdmission.isRevoked(application.issuer,data.room,application.subject))throw Error('Unauthorized application admission');
    if (selectedRoom.peers.size >= MAX_PEERS_PER_ROOM) throw Error('Room at capacity');
    if(application && [...selectedRoom.peers].some(p=>p.memberId===application.subject))throw Error('Participant already connected');
    if(application)peer.memberId=application.subject;
