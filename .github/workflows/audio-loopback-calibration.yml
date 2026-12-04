@@ -1,0 +1,34 @@
+name: Audio loopback calibration tests
+on:
+  push:
+    branches:
+      - feature/audio-loopback-calibration-20261203
+  pull_request:
+    paths:
+      - 'tools/audio-loopback-calibration.mjs'
+      - 'tools/audio-calibration-report.mjs'
+      - 'tools/audio-calibration-session.mjs'
+      - 'tools/audio-calibration-compare.mjs'
+      - 'tools/audio-calibration-marker.mjs'
+      - 'tools/audio-calibration-workbench.html'
+      - 'tools/audio-calibration-comparison.html'
+      - 'test/audio-loopback-calibration.test.mjs'
+      - 'test/audio-calibration-report.test.mjs'
+      - 'test/audio-calibration-session.test.mjs'
+      - 'test/audio-calibration-compare.test.mjs'
+      - 'test/audio-calibration-marker.test.mjs'
+      - 'test/audio-calibration-workbench.test.mjs'
+      - 'test/audio-calibration-comparison-view.test.mjs'
+      - '.github/workflows/audio-loopback-calibration.yml'
+jobs:
+  calibration:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify physical-path calibration measurement
+        run: node --test test/audio-loopback-calibration.test.mjs test/audio-calibration-report.test.mjs test/audio-calibration-session.test.mjs test/audio-calibration-workbench.test.mjs test/audio-calibration-compare.test.mjs test/audio-calibration-comparison-view.test.mjs test/audio-calibration-marker.test.mjs

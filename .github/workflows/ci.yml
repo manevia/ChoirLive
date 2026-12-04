@@ -18,6 +18,7 @@ jobs:
           cache: npm
           cache-dependency-path: choir-live/app/package-lock.json
       - run: npm ci --no-audit --no-fund
+      - run: node --experimental-strip-types --test test/activation-invitation.test.mjs
       - run: npm run build
 
   media-server:
@@ -90,6 +91,9 @@ jobs:
         working-directory: choircore/server
         run: npm install --no-audit --no-fund
       - run: node test/browser-media.mjs
+      - run: node test/browser-video.mjs
+      - name: Five-participant synthetic media acceptance
+        run: node test/browser-capacity.mjs
 
   deployment-preflight:
     runs-on: ubuntu-latest

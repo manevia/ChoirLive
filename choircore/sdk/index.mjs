@@ -11,6 +11,9 @@ export class ChoirCoreClient {
   this.nextId = 0;
   this.listeners = new Map();
   this.consumers = new Map();
+  this.ownedPublications = new Map();
+  this.closedPublications = new Set();
+  this.mediaMode = 'choir-audio';
   this.subscriptions = new Set();
   this.queuedProducers = new Map();
   this.closed = false;
@@ -19,7 +22,7 @@ export class ChoirCoreClient {
  }
  on(event, cb) { this.listeners.set(event, cb); if(event==='recordingState'&&this.lastRecordingState)cb(this.lastRecordingState);return () => this.listeners.delete(event); }
  emit(event, data) { try { this.listeners.get(event)?.(data); } catch (error) { if (event !== 'error') this.listeners.get('error')?.(error); } }
- async connect({room, name, secret, role = 'singer', section = 'Other'}) {
+ async connect({room, name, secret, token, role = 'singer', section = 'Other'}) {
   if (this.ws) throw new Error('Client already connected');
   this.closed = false;
   const ws = new WebSocket(this.url);
@@ -37,6 +40,8 @@ export class ChoirCoreClient {
     for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Connection closed')); }
     this.pending.clear();
     this.queuedProducers.clear();
+    this.ownedPublications.clear();
+    this.closedPublications.clear();
     this.subscriptions.clear();
     for (const c of this.consumers.values()) c.close();
     this.consumers.clear();
@@ -57,6 +62,8 @@ export class ChoirCoreClient {
       m.error ? p.reject(new Error(m.error)) : p.resolve(m.data);
      } else if (m.event === 'producerClosed') {
       this.queuedProducers.delete(m.data.producerId);
+      this.closedPublications.add(m.data.producerId);
+      while(this.closedPublications.size>1000)this.closedPublications.delete(this.closedPublications.values().next().value);
       const consumer = this.consumers.get(m.data.producerId);
       consumer?.close();
       this.consumers.delete(m.data.producerId);
@@ -70,18 +77,19 @@ export class ChoirCoreClient {
      }
     } catch (error) { this.emit('error', error); }
    });
-   const joined = await this.call('join', {room, name, secret, role, section});
+   const joined = await this.call('join', token===undefined ? {room, name, secret, role, section} : {room, token});
+   this.mediaMode=joined.mediaMode??'choir-audio';
    this.device = new Device();
    await this.device.load({routerRtpCapabilities: joined.routerRtpCapabilities});
    // Receive-only sound engineers do not need (or get) an outgoing RTP transport.
-   if (role !== 'engineer') {
+   if ((joined.role ?? role) !== 'engineer') {
     const send = await this.call('createTransport');
     this.sendTransport = this.device.createSendTransport(send);
    this.monitorTransport(this.sendTransport,'send');
     this.sendTransport.on('connect', ({dtlsParameters}, ok, fail) =>
      this.call('connectTransport', {transportId: send.id, dtlsParameters}).then(ok, fail));
-    this.sendTransport.on('produce', ({kind, rtpParameters}, ok, fail) =>
-     this.call('produce', {transportId: send.id, kind, rtpParameters}).then(ok, fail));
+    this.sendTransport.on('produce', ({kind, rtpParameters, appData}, ok, fail) =>
+     this.call('produce', {transportId: send.id, kind, rtpParameters, source:appData?.source}).then(ok, fail));
    }
    const recv = await this.call('createTransport');
    this.recvTransport = this.device.createRecvTransport(recv);
@@ -188,17 +196,40 @@ export class ChoirCoreClient {
   if (!this.sendTransport) throw new Error('Not ready to publish audio');
   return this.sendTransport.produce({track, appData:{section}});
  }
- async subscribe({producerId, name, section}) {
-  if (this.closed || this.consumers.has(producerId) || this.subscriptions.has(producerId)) return;
-  if (!this.recvTransport) { this.queuedProducers.set(producerId, {producerId, name, section}); return; }
+ async publishMedia(track,source){
+  if(!this.sendTransport||this.mediaMode==='choir-audio')throw Error('Application media transport unavailable');
+  if(!['microphone','camera','screen'].includes(source)||track.kind!==(source==='microphone'?'audio':'video')||(source!=='microphone'&&this.mediaMode!=='application-video'))throw Error('Unsupported publication source');
+  // Camera and presentation are separate publications; the caller must explicitly obtain each track.
+  const encodings=source==='camera'?[{scaleResolutionDownBy:4,maxBitrate:150000},{scaleResolutionDownBy:2,maxBitrate:350000},{scaleResolutionDownBy:1,maxBitrate:900000}]:
+                  source==='screen'?[{scaleResolutionDownBy:2,maxBitrate:350000},{scaleResolutionDownBy:1,maxBitrate:1200000}]:undefined;
+  const producer=await this.sendTransport.produce({track,appData:{source},...(encodings?{encodings}:{})});
+  this.ownedPublications.set(producer.id,producer);
+  producer.on('transportclose',()=>this.ownedPublications.delete(producer.id));
+  producer.on('trackended',()=>void this.stopPublication(producer.id).catch(error=>{this.emit('error',error);this.close();}));
+  return producer;
+ }
+ async stopPublication(producerId){
+  const producer=this.ownedPublications.get(producerId);
+  if(!producer)return;
+  this.ownedPublications.delete(producerId);
+  try{await this.call('closeProducer',{producerId});}catch(error){this.close();throw error;}finally{producer.close();}
+ }
+ async setVideoQuality(producerId,spatialLayer,temporalLayer){
+  const consumer=this.consumers.get(producerId);
+  if(!consumer||consumer.track.kind!=='video')throw Error('Unknown video subscription');
+  return this.call('setVideoQuality',{consumerId:consumer.id,spatialLayer,temporalLayer});
+ }
+ async subscribe({producerId, name, section,participantId,kind,source}) {
+  if (this.closed || this.closedPublications.has(producerId) || this.consumers.has(producerId) || this.subscriptions.has(producerId)) return;
+  if (!this.recvTransport) { this.queuedProducers.set(producerId, {producerId, name, section,participantId,kind,source}); return; }
   this.subscriptions.add(producerId);
   try {
    const info = await this.call('consume', {transportId:this.recvTransport.id, producerId, rtpCapabilities:this.device.rtpCapabilities});
    const consumer = await this.recvTransport.consume(info);
-   if (this.closed) { consumer.close(); return; }
+   if (this.closed||this.closedPublications.has(producerId)) { consumer.close(); return; }
    this.consumers.set(producerId, consumer);
    await this.call('resumeConsumer', {consumerId:consumer.id});
-   if (!this.closed) this.emit('track', {track:consumer.track, producerId, name, section});
+   if (!this.closed&&!this.closedPublications.has(producerId)) this.emit('track', {track:consumer.track, producerId, name, section,participantId,kind:consumer.track.kind,source});
   } finally { this.subscriptions.delete(producerId); }
  }
  close() {
@@ -207,6 +238,8 @@ export class ChoirCoreClient {
   for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error('Connection closed')); }
   this.pending.clear();
   this.queuedProducers.clear();
+  this.ownedPublications.clear();
+  this.closedPublications.clear();
   this.subscriptions.clear();
   for (const c of this.consumers.values()) c.close();
   this.consumers.clear();

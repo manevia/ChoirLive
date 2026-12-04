@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as mediasoup from 'mediasoup';
 import {createAccounts} from './accounts.mjs';
+import {createApplicationAdmission,APP_ROOM_PREFIX,APPLICATION_ACTIONS} from './applicationAdmission.mjs';
+import {createApplicationLedger} from './applicationLedger.mjs';
+import {selectPublicationSource,preferredVideoLayers} from './mediaPolicy.mjs';
 const accounts=createAccounts();
 const port = Number(process.env.PORT || 8090);
 const singerCode = process.env.CHOIRCORE_SINGER_CODE;
@@ -31,6 +34,9 @@ const orphanCleanup = setInterval(() => {
 }, 60000);
 orphanCleanup.unref();
 const mediaCodecs = [{kind:'audio',mimeType:'audio/opus',clockRate:48000,channels:2,parameters:{useinbandfec:1}}];
+const applicationVideoEnabled=process.env.CHOIRCORE_ENABLE_APPLICATION_VIDEO==='1';
+const videoCodecs=[{kind:'video',mimeType:'video/VP8',clockRate:90000},{kind:'video',mimeType:'video/H264',clockRate:90000,parameters:{'packetization-mode':1,'level-asymmetry-allowed':1,'profile-level-id':'42e01f'}}];
+let controlWindow=Date.now(),controlRequests=0;
 const choirMark = readFileSync(new URL('./choir-mark.svg', import.meta.url));
 const server = http.createServer((req,res)=>{
  const pathname = new URL(req.url || '/', 'http://localhost').pathname;
@@ -41,6 +47,25 @@ const server = http.createServer((req,res)=>{
  if (req.method === 'GET' && (pathname === '/health' || pathname === '/ready')) {
   res.writeHead(200, {'content-type':'application/json','cache-control':'no-store'});
   res.end(JSON.stringify({service:'ChoirCore',status:'ok'}));return;
+ }
+ if(req.method==='POST'&&pathname==='/v1/control/revoke'){
+  const now=Date.now();
+  if(now-controlWindow>=10000){controlWindow=now;controlRequests=0;}
+  const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
+  if(++controlRequests>100){send(429,{error:'Control service busy'});return;}
+  // Server-to-server only. No URL parameters, request body, or browser credentials.
+  const authorization=req.headers.authorization;
+  if(req.url!=='/v1/control/revoke'||req.headers.origin||req.headers['transfer-encoding']||(req.headers['content-length']&&req.headers['content-length']!=='0')||
+     typeof authorization!=='string'||!authorization.startsWith('Bearer ')||authorization.length>4103){send(401,{error:'Unauthorized'});return;}
+  try{
+   const revoked=applicationAdmission.revoke(authorization.slice(7));
+   const room=rooms.get(revoked.room);
+   if(room?.application)for(const participant of [...room.peers]){
+    if(participant.memberId===revoked.subject){closePeer(participant);participant.ws.close(1008,'Application membership revoked');}
+   }
+   send(200,{ok:true});
+  }catch{send(401,{error:'Unauthorized'});}
+  return;
  }
  res.writeHead(404, {'content-type':'application/json','cache-control':'no-store'});
  res.end(JSON.stringify({error:'Not found'}));
@@ -57,6 +82,7 @@ const allowedOrigins = new Set((process.env.CHOIRCORE_ALLOWED_ORIGINS || '').spl
 if (process.env.NODE_ENV === 'production' && allowedOrigins.size === 0) {
  throw new Error('CHOIRCORE_ALLOWED_ORIGINS must be configured in production');
 }
+const applicationAdmission=createApplicationAdmission(process.env.CHOIRCORE_APPLICATIONS_JSON,allowedOrigins,{allowTestLoopback:process.env.NODE_ENV==='test',ledger:createApplicationLedger()});
 // Rate limits are based on the actual TCP peer, not an untrusted forwarded header.
 const MAX_AUTH_FAILURES = Number(process.env.MAX_AUTH_FAILURES || 10);
 const AUTH_WINDOW_MS = 60000;
@@ -133,13 +159,14 @@ const sessionSweep=setInterval(()=>{
 sessionSweep.unref();
 const historySweep=setInterval(()=>{try{accounts.expireRehearsals();}catch{console.error('Could not perform rehearsal history maintenance');}},3600000);
 historySweep.unref();
-async function getRoom(name) {
+async function getRoom(name,applicationMedia='voice') {
  const existing = rooms.get(name);
  if (existing) return existing;
  if (pendingRooms.has(name)) return pendingRooms.get(name);
  if (rooms.size + pendingRooms.size >= MAX_ROOMS) throw Error('Room limit reached');
- const opening = worker.createRouter({mediaCodecs}).then(router => {
-  const room = {router, peers:new Set()};
+ const application=name.startsWith(APP_ROOM_PREFIX), videoEnabled=application&&applicationVideoEnabled&&applicationMedia==='video';
+ const opening = worker.createRouter({mediaCodecs:videoEnabled?[...mediaCodecs,...videoCodecs]:mediaCodecs}).then(router => {
+  const room = {router, peers:new Set(),application,videoEnabled,applicationMedia};
   rooms.set(name, room);
   return room;
  }).finally(() => pendingRooms.delete(name));
@@ -157,12 +184,20 @@ function sendRoster(room){
 function sendRecordingState(room,reason=''){
  for(const p of room.peers)notify(p.ws,'recordingState',{active:!!room.recorder,by:room.recorder?.name||'',own:room.recorder===p,reason,revision:room.revision||0});
 }
+function producerDescriptor(peer,prod){return {producerId:prod.id,name:peer.name,section:peer.section,participantId:peer.memberId,kind:prod.kind,source:prod.appData.source};}
+function removePublication(peer,producerId,close=true){
+ const prod=peer.producers.get(producerId);
+ if(!prod)return;
+ peer.producers.delete(producerId);
+ if(close&&!prod.closed)prod.close();
+ if(peer.room)for(const participant of peer.room.peers)if(participant!==peer)notify(participant.ws,'producerClosed',{producerId});
+}
 function closePeer(peer){
  if(!peer.room)return;
  const r=peer.room;
- for(const prod of peer.producers.values())for(const p of r.peers)if(p!==peer)notify(p.ws,'producerClosed',{producerId:prod.id});
+ for(const id of [...peer.producers.keys()])removePublication(peer,id);
  for(const t of peer.transports.values())t.close();
- peer.transports.clear();peer.producers.clear();peer.consumers.clear();
+ peer.transports.clear();peer.producers.clear();peer.consumers.clear();peer.publishing.clear();peer.consuming.clear();
  r.peers.delete(peer);
  sendRoster(r);
  r.revision=(r.revision||0)+1;
@@ -171,7 +206,9 @@ function closePeer(peer){
  if(r.peers.size===0){r.router.close();if(rooms.get(peer.roomName)===r)rooms.delete(peer.roomName);}
  peer.room=null;peer.roomName=null;
 }
-wss.on('connection',ws=>{
+wss.on('connection',(ws,req)=>{
+ const origin=req.headers.origin;
+ const applicationOrigin=applicationAdmission.hasOrigin(origin);
  if (wss.clients.size > MAX_CONNECTIONS) { ws.close(1013, 'Server busy'); return; }
  ws.isAlive = true;
  ws.on('pong', () => { ws.isAlive = true; });
@@ -179,12 +216,13 @@ wss.on('connection',ws=>{
  let joining = false;
  let socketClosed = false;
  const remoteAddress = ws._socket?.remoteAddress || 'unknown';
- const peer={ws,memberId:crypto.randomUUID(),room:null,roomName:null,transports:new Map(),producers:new Map(),consumers:new Map()};
+ const peer={ws,memberId:crypto.randomUUID(),room:null,roomName:null,transports:new Map(),producers:new Map(),consumers:new Map(),publishing:new Set(),consuming:new Set()};
  ws.on('message',async raw=>{
   const now = Date.now();
   if (now - windowStart >= 10000) { windowStart = now; messageCount = 0; }
   if (++messageCount > MAX_MESSAGES_PER_10S) { ws.close(1008, 'Rate limit exceeded'); return; }
   let msg;try{msg=JSON.parse(raw.toString());}catch{return;}const {id,action,data={}}=msg;try{
+  if(applicationOrigin && action!=='join' && (!peer.room || !APPLICATION_ACTIONS.has(action)))throw Error('Action unavailable in application rooms');
   if(action==='registerAccount'||action==='loginAccount'){
    if(authBlocked(remoteAddress))throw Error('Too many authorization attempts. Try again later');
    if(peer.room||joining)throw Error('Leave the rehearsal before managing accounts');
@@ -278,28 +316,40 @@ wss.on('connection',ws=>{
    try {
    if(authBlocked(remoteAddress)) throw Error('Too many failed access-code attempts. Try again later');
    if(!safeId(data.room))throw Error('Invalid room ID: use 1–64 letters, numbers, hyphens or underscores');
-   const name=displayName(data.name);
-   if(!name)throw Error('Invalid display name: use 1–64 letters, numbers, spaces or common name punctuation');
-   const role=['singer','conductor','engineer'].includes(data.role)?data.role:'singer';
-   const isSession=data.room.startsWith(SESSION_PREFIX);
-   const session=isSession?sessions.get(data.room):null;
-   if(isSession&&(!session||session.expiresAt<=Date.now()))throw Error('This rehearsal invitation has expired or ended');
-   const expected=isSession?session.roles[role]:digest(role==='conductor'?conductorCode:role==='engineer'?engineerCode:singerCode);
-   if(!matches(data.secret,expected)) {
-    failedAuth(remoteAddress);
-    throw Error('Unauthorized');
+   let application=null, name, role, isSession=false, session=null;
+   if(applicationOrigin){
+    try { application=applicationAdmission.admit({origin,room:data.room,token:data.token}); }
+    catch { failedAuth(remoteAddress); throw Error('Unauthorized application admission'); }
+    name=displayName(application.name);
+    role=application.role;
+   }else{
+    // Application room names are reserved even when integration is disabled.
+    if(data.room.startsWith(APP_ROOM_PREFIX)||data.token!==undefined)throw Error('Unauthorized application admission');
+    name=displayName(data.name);
+    role=['singer','conductor','engineer'].includes(data.role)?data.role:'singer';
+    isSession=data.room.startsWith(SESSION_PREFIX);
+    session=isSession?sessions.get(data.room):null;
+    if(isSession&&(!session||session.expiresAt<=Date.now()))throw Error('This rehearsal invitation has expired or ended');
+    const expected=isSession?session.roles[role]:digest(role==='conductor'?conductorCode:role==='engineer'?engineerCode:singerCode);
+    if(!matches(data.secret,expected)){failedAuth(remoteAddress);throw Error('Unauthorized');}
+    if(isSession&&session.startsAt>Date.now())throw Error('This rehearsal has not started yet. Return at the scheduled time.');
    }
-   if(isSession&&session.startsAt>Date.now())throw Error('This rehearsal has not started yet. Return at the scheduled time.');
-   const selectedRoom = await getRoom(data.room);
+   if(!name)throw Error('Invalid display name: use 1–64 letters, numbers, spaces or common name punctuation');
+   if(application?.media==='video'&&!applicationVideoEnabled)throw Error('Application video unavailable');
+   const selectedRoom = await getRoom(data.room,application?.media);
+   if(application&&selectedRoom.applicationMedia!==application.media)throw Error('Application room media mismatch');
    if (socketClosed || ws.readyState !== WebSocket.OPEN) throw Error('Connection closed');
    if(isSession&&(sessions.get(data.room)!==session||session.expiresAt<=Date.now()))throw Error('This rehearsal invitation has expired or ended');
+   if(application&&applicationAdmission.isRevoked(application.issuer,data.room,application.subject))throw Error('Unauthorized application admission');
    if (selectedRoom.peers.size >= MAX_PEERS_PER_ROOM) throw Error('Room at capacity');
-   peer.roomName=data.room;peer.name=name;peer.role=role;peer.section=['Soprano','Alto','Tenor','Bass','Other'].includes(data.section)?data.section:'Other';peer.room=selectedRoom;peer.room.peers.add(peer);
+   if(application && [...selectedRoom.peers].some(p=>p.memberId===application.subject))throw Error('Participant already connected');
+   if(application)peer.memberId=application.subject;
+   peer.roomName=data.room;peer.name=name;peer.role=role;peer.section=!application&&['Soprano','Alto','Tenor','Bass','Other'].includes(data.section)?data.section:'Other';peer.room=selectedRoom;peer.room.peers.add(peer);
    selectedRoom.revision=(selectedRoom.revision||0)+1;
    sendRoster(selectedRoom);
    if(selectedRoom.recorder)selectedRoom.recorder=null;
    sendRecordingState(selectedRoom,'Participants changed; confirm consent again before recording');
-   reply(ws,id,{routerRtpCapabilities:peer.room.router.rtpCapabilities,existingProducers:[...peer.room.peers].filter(p=>p!==peer).flatMap(p=>[...p.producers.values()].map(x=>({producerId:x.id,name:p.name,section:p.section}))) });return;
+   reply(ws,id,{role,mediaMode:peer.room.application?(peer.room.videoEnabled?'application-video':'application-audio'):'choir-audio',routerRtpCapabilities:peer.room.router.rtpCapabilities,existingProducers:[...peer.room.peers].filter(p=>p!==peer).flatMap(p=>[...p.producers.values()].map(x=>producerDescriptor(p,x))) });return;
    } finally { joining = false; }
   }
   if(!peer.room)throw Error('Join first');
@@ -358,19 +408,48 @@ wss.on('connection',ws=>{
    const t=peer.transports.get(data.transportId);if(!t)throw Error('Unknown transport');await t.connect({dtlsParameters:data.dtlsParameters});reply(ws,id,{ok:true});return;
   }
   if(action==='produce'){
-   if(peer.role==='engineer')throw Error('Engineers are receive-only');
-   if(peer.producers.size >= 1)throw Error('Only one microphone track is allowed');
-   const t=peer.transports.get(data.transportId);if(!t)throw Error('Unknown transport');if(data.kind!=='audio')throw Error('Audio only');
-   const prod=await t.produce({kind:'audio',rtpParameters:data.rtpParameters,appData:{section:peer.section}});peer.producers.set(prod.id,prod);
-   prod.on('transportclose',()=>peer.producers.delete(prod.id));reply(ws,id,{id:prod.id});
-   for(const p of peer.room.peers)if(p!==peer)notify(p.ws,'newProducer',{producerId:prod.id,name:peer.name,section:prod.appData.section});return;
+   const room=peer.room;
+   const source=selectPublicationSource({application:room.application,videoEnabled:room.videoEnabled,role:peer.role,kind:data.kind,source:data.source,occupied:[...peer.publishing,...[...peer.producers.values()].map(p=>p.appData.source)]});
+   const t=peer.transports.get(data.transportId);if(!t)throw Error('Unknown transport');
+   peer.publishing.add(source);
+   try{
+    const prod=await t.produce({kind:data.kind,rtpParameters:data.rtpParameters,appData:{section:peer.section,source}});
+    if(peer.room!==room||socketClosed||prod.closed){if(!prod.closed)prod.close();throw Error('Publication ended');}
+    peer.producers.set(prod.id,prod);
+    prod.on('transportclose',()=>removePublication(peer,prod.id,false));
+    reply(ws,id,{id:prod.id});
+    for(const p of room.peers)if(p!==peer)notify(p.ws,'newProducer',producerDescriptor(peer,prod));
+   }finally{peer.publishing.delete(source);}
+   return;
+  }
+  if(action==='closeProducer'){
+   if(!peer.room.application)throw Error('Action unavailable in rehearsal rooms');
+   if(!peer.producers.has(data.producerId))throw Error('Unknown publication');
+   removePublication(peer,data.producerId);reply(ws,id,{ok:true});return;
   }
   if(action==='consume'){
-   if(peer.consumers.size >= MAX_PEERS_PER_ROOM)throw Error('Consumer limit reached');
+   const room=peer.room, limit=MAX_PEERS_PER_ROOM*(room.videoEnabled?3:1);
+   if(peer.consumers.size+peer.consuming.size>=limit)throw Error('Consumer limit reached');
+   if(peer.consuming.has(data.producerId)||[...peer.consumers.values()].some(c=>c.producerId===data.producerId))throw Error('Already consuming publication');
    const t=peer.transports.get(data.transportId);if(!t)throw Error('Unknown transport');
-   if(!peer.room.router.canConsume({producerId:data.producerId,rtpCapabilities:data.rtpCapabilities}))throw Error('Cannot consume');
-   const c=await t.consume({producerId:data.producerId,rtpCapabilities:data.rtpCapabilities,paused:true});peer.consumers.set(c.id,c);c.on('transportclose',()=>peer.consumers.delete(c.id));
-   reply(ws,id,{id:c.id,producerId:c.producerId,kind:c.kind,rtpParameters:c.rtpParameters});return;
+   if(![...room.peers].some(p=>p!==peer&&p.producers.has(data.producerId))||!room.router.canConsume({producerId:data.producerId,rtpCapabilities:data.rtpCapabilities}))throw Error('Cannot consume');
+   peer.consuming.add(data.producerId);
+   try{
+    const c=await t.consume({producerId:data.producerId,rtpCapabilities:data.rtpCapabilities,paused:true});
+    if(peer.room!==room||socketClosed||c.closed){if(!c.closed)c.close();throw Error('Subscription ended');}
+    peer.consumers.set(c.id,c);
+    const remove=()=>peer.consumers.delete(c.id);
+    c.on('transportclose',remove);c.on('producerclose',remove);
+    reply(ws,id,{id:c.id,producerId:c.producerId,kind:c.kind,rtpParameters:c.rtpParameters});
+   }finally{peer.consuming.delete(data.producerId);}
+   return;
+  }
+  if(action==='setVideoQuality'){
+   if(!peer.room.videoEnabled)throw Error('Video unavailable');
+   const c=peer.consumers.get(data.consumerId);if(!c||c.kind!=='video')throw Error('Unknown video subscription');
+   const layers=preferredVideoLayers(data.spatialLayer,data.temporalLayer);
+   if(!['simulcast','svc'].includes(c.type)){reply(ws,id,{applied:false});return;}
+   await c.setPreferredLayers(layers);reply(ws,id,{applied:true});return;
   }
   if(action==='resumeConsumer'){const c=peer.consumers.get(data.consumerId);if(!c)throw Error('Unknown consumer');await c.resume();reply(ws,id,{ok:true});return;}
   if(action==='reaction'){

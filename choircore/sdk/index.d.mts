@@ -4,6 +4,9 @@ export type ChoirCoreTrackInfo = {
   producerId: string;
   name: string;
   section: string;
+  participantId?: string;
+  kind?: 'audio'|'video';
+  source?: 'microphone'|'camera'|'screen';
 };
 export type ChoirCoreParticipant = {id:string;name:string;role:'singer'|'conductor'|'engineer';section:string};
 export type ChoirCoreParticipantList = {participants:ChoirCoreParticipant[]};
@@ -16,7 +19,8 @@ export type ChoirCoreJoinOptions = {
   secret: string;
   role?: string;
   section?: string;
-};
+  token?: never;
+} | { room: string; token: string; name?: never; secret?: never; role?: never; section?: never };
 export declare class ChoirCoreClient {
   constructor(url: string, options?: { timeoutMs?: number });
   on(event: 'track', cb: (event: ChoirCoreTrackInfo) => void): () => void;
@@ -41,5 +45,8 @@ export declare class ChoirCoreClient {
   networkDashboard():Promise<{observedAt:number;participants:Array<{id:string;name:string;role:string;section:string;quality?:{level:string;roundTripMs?:number;jitterMs?:number;lossPercent?:number;bufferDelayMs?:number;updatedAt:number}|null;clockQuality?:{probeRttMs:number;updatedAt:number}|null}>}>;
   getNetworkStats(): Promise<{roundTripMs: number | null; jitterMs: number | null; packetsLost: number; packetsReceived: number;bufferDelayMs:number|null}>;
   publish(track: MediaStreamTrack, section?: string): Promise<unknown>;
+  publishMedia(track: MediaStreamTrack,source:'microphone'|'camera'|'screen'):Promise<{id:string}>;
+  stopPublication(producerId:string):Promise<void>;
+  setVideoQuality(producerId:string,spatialLayer:number,temporalLayer?:number):Promise<{applied:boolean}>;
   close(): void;
 }
