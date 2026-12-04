@@ -159,14 +159,14 @@ const sessionSweep=setInterval(()=>{
 sessionSweep.unref();
 const historySweep=setInterval(()=>{try{accounts.expireRehearsals();}catch{console.error('Could not perform rehearsal history maintenance');}},3600000);
 historySweep.unref();
-async function getRoom(name) {
+async function getRoom(name,applicationMedia='voice') {
  const existing = rooms.get(name);
  if (existing) return existing;
  if (pendingRooms.has(name)) return pendingRooms.get(name);
  if (rooms.size + pendingRooms.size >= MAX_ROOMS) throw Error('Room limit reached');
- const application=name.startsWith(APP_ROOM_PREFIX), videoEnabled=application&&applicationVideoEnabled;
+ const application=name.startsWith(APP_ROOM_PREFIX), videoEnabled=application&&applicationVideoEnabled&&applicationMedia==='video';
  const opening = worker.createRouter({mediaCodecs:videoEnabled?[...mediaCodecs,...videoCodecs]:mediaCodecs}).then(router => {
-  const room = {router, peers:new Set(),application,videoEnabled};
+  const room = {router, peers:new Set(),application,videoEnabled,applicationMedia};
   rooms.set(name, room);
   return room;
  }).finally(() => pendingRooms.delete(name));
@@ -335,7 +335,9 @@ wss.on('connection',(ws,req)=>{
     if(isSession&&session.startsAt>Date.now())throw Error('This rehearsal has not started yet. Return at the scheduled time.');
    }
    if(!name)throw Error('Invalid display name: use 1–64 letters, numbers, spaces or common name punctuation');
-   const selectedRoom = await getRoom(data.room);
+   if(application?.media==='video'&&!applicationVideoEnabled)throw Error('Application video unavailable');
+   const selectedRoom = await getRoom(data.room,application?.media);
+   if(application&&selectedRoom.applicationMedia!==application.media)throw Error('Application room media mismatch');
    if (socketClosed || ws.readyState !== WebSocket.OPEN) throw Error('Connection closed');
    if(isSession&&(sessions.get(data.room)!==session||session.expiresAt<=Date.now()))throw Error('This rehearsal invitation has expired or ended');
    if(application&&applicationAdmission.isRevoked(application.issuer,data.room,application.subject))throw Error('Unauthorized application admission');
