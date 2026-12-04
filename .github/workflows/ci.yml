@@ -92,6 +92,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - run: node test/browser-media.mjs
       - run: node test/browser-video.mjs
+      - name: Five-participant synthetic media acceptance
+        run: node test/browser-capacity.mjs
 
   deployment-preflight:
     runs-on: ubuntu-latest
