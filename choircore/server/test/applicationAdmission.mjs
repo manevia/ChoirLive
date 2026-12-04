@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign,randomUUID} from 'node:crypto';
+import {createApplicationAdmission} from '../applicationAdmission.mjs';
+const keys=generateKeyPairSync('ed25519'),origin='https://matee.example.test',room='APP-matee-unit';
+const descriptor={issuer:'matee',origin,publicKey:keys.publicKey.export({format:'der',type:'spki'}).toString('base64')};
+const now=10000,admission=createApplicationAdmission(JSON.stringify([descriptor]),new Set([origin]),{clock:()=>now});
+const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
+function token(overrides={}){
+ const body=encode({alg:'EdDSA',typ:'JWT'})+'.'+encode({iss:'matee',aud:'choircore',sub:'member1',jti:randomUUID(),room,name:'Beta Member',role:'participant',iat:now,exp:now+120,...overrides});
+ return body+'.'+sign(null,Buffer.from(body),keys.privateKey).toString('base64url');
+}
+const valid=token();
+assert.equal(admission.hasOrigin(origin),true);
+assert.deepEqual(admission.admit({origin,room,token:valid}),{issuer:'matee',subject:'member1',name:'Beta Member',role:'singer'});
+assert.throws(()=>admission.admit({origin,room,token:valid}),/Unauthorized/);
+assert.equal(admission.admit({origin,room,token:token({role:'observer'})}).role,'engineer');
+assert.throws(()=>admission.admit({origin,room,token:token({exp:now})}),/Unauthorized/);
+assert.throws(()=>admission.admit({origin,room,token:token({role:'admin'})}),/Unauthorized/);
+assert.throws(()=>admission.admit({origin,room:'APP-other-unit',token:token({room:'APP-other-unit'})}),/Unauthorized/);
+assert.throws(()=>admission.admit({origin:'https://other.example.test',room,token:token()}),/Unauthorized/);
+assert.throws(()=>createApplicationAdmission(JSON.stringify([descriptor]),new Set()),/Invalid application/);
+assert.equal(createApplicationAdmission(undefined,new Set()).hasOrigin(origin),false);
+console.log('Application admission tests passed');

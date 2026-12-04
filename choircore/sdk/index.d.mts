@@ -16,7 +16,8 @@ export type ChoirCoreJoinOptions = {
   secret: string;
   role?: string;
   section?: string;
-};
+  token?: never;
+} | { room: string; token: string; name?: never; secret?: never; role?: never; section?: never };
 export declare class ChoirCoreClient {
   constructor(url: string, options?: { timeoutMs?: number });
   on(event: 'track', cb: (event: ChoirCoreTrackInfo) => void): () => void;

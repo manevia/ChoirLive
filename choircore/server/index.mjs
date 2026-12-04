@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as mediasoup from 'mediasoup';
 import {createAccounts} from './accounts.mjs';
+import {createApplicationAdmission,APP_ROOM_PREFIX,APPLICATION_ACTIONS} from './applicationAdmission.mjs';
 const accounts=createAccounts();
 const port = Number(process.env.PORT || 8090);
 const singerCode = process.env.CHOIRCORE_SINGER_CODE;
@@ -57,6 +58,7 @@ const allowedOrigins = new Set((process.env.CHOIRCORE_ALLOWED_ORIGINS || '').spl
 if (process.env.NODE_ENV === 'production' && allowedOrigins.size === 0) {
  throw new Error('CHOIRCORE_ALLOWED_ORIGINS must be configured in production');
 }
+const applicationAdmission=createApplicationAdmission(process.env.CHOIRCORE_APPLICATIONS_JSON,allowedOrigins);
 // Rate limits are based on the actual TCP peer, not an untrusted forwarded header.
 const MAX_AUTH_FAILURES = Number(process.env.MAX_AUTH_FAILURES || 10);
 const AUTH_WINDOW_MS = 60000;
@@ -171,7 +173,9 @@ function closePeer(peer){
  if(r.peers.size===0){r.router.close();if(rooms.get(peer.roomName)===r)rooms.delete(peer.roomName);}
  peer.room=null;peer.roomName=null;
 }
-wss.on('connection',ws=>{
+wss.on('connection',(ws,req)=>{
+ const origin=req.headers.origin;
+ const applicationOrigin=applicationAdmission.hasOrigin(origin);
  if (wss.clients.size > MAX_CONNECTIONS) { ws.close(1013, 'Server busy'); return; }
  ws.isAlive = true;
  ws.on('pong', () => { ws.isAlive = true; });
@@ -185,6 +189,7 @@ wss.on('connection',ws=>{
   if (now - windowStart >= 10000) { windowStart = now; messageCount = 0; }
   if (++messageCount > MAX_MESSAGES_PER_10S) { ws.close(1008, 'Rate limit exceeded'); return; }
   let msg;try{msg=JSON.parse(raw.toString());}catch{return;}const {id,action,data={}}=msg;try{
+  if(applicationOrigin && action!=='join' && (!peer.room || !APPLICATION_ACTIONS.has(action)))throw Error('Action unavailable in application rooms');
   if(action==='registerAccount'||action==='loginAccount'){
    if(authBlocked(remoteAddress))throw Error('Too many authorization attempts. Try again later');
    if(peer.room||joining)throw Error('Leave the rehearsal before managing accounts');
@@ -278,28 +283,37 @@ wss.on('connection',ws=>{
    try {
    if(authBlocked(remoteAddress)) throw Error('Too many failed access-code attempts. Try again later');
    if(!safeId(data.room))throw Error('Invalid room ID: use 1–64 letters, numbers, hyphens or underscores');
-   const name=displayName(data.name);
-   if(!name)throw Error('Invalid display name: use 1–64 letters, numbers, spaces or common name punctuation');
-   const role=['singer','conductor','engineer'].includes(data.role)?data.role:'singer';
-   const isSession=data.room.startsWith(SESSION_PREFIX);
-   const session=isSession?sessions.get(data.room):null;
-   if(isSession&&(!session||session.expiresAt<=Date.now()))throw Error('This rehearsal invitation has expired or ended');
-   const expected=isSession?session.roles[role]:digest(role==='conductor'?conductorCode:role==='engineer'?engineerCode:singerCode);
-   if(!matches(data.secret,expected)) {
-    failedAuth(remoteAddress);
-    throw Error('Unauthorized');
+   let application=null, name, role, isSession=false, session=null;
+   if(applicationOrigin){
+    try { application=applicationAdmission.admit({origin,room:data.room,token:data.token}); }
+    catch { failedAuth(remoteAddress); throw Error('Unauthorized application admission'); }
+    name=displayName(application.name);
+    role=application.role;
+   }else{
+    // Application room names are reserved even when integration is disabled.
+    if(data.room.startsWith(APP_ROOM_PREFIX)||data.token!==undefined)throw Error('Unauthorized application admission');
+    name=displayName(data.name);
+    role=['singer','conductor','engineer'].includes(data.role)?data.role:'singer';
+    isSession=data.room.startsWith(SESSION_PREFIX);
+    session=isSession?sessions.get(data.room):null;
+    if(isSession&&(!session||session.expiresAt<=Date.now()))throw Error('This rehearsal invitation has expired or ended');
+    const expected=isSession?session.roles[role]:digest(role==='conductor'?conductorCode:role==='engineer'?engineerCode:singerCode);
+    if(!matches(data.secret,expected)){failedAuth(remoteAddress);throw Error('Unauthorized');}
+    if(isSession&&session.startsAt>Date.now())throw Error('This rehearsal has not started yet. Return at the scheduled time.');
    }
-   if(isSession&&session.startsAt>Date.now())throw Error('This rehearsal has not started yet. Return at the scheduled time.');
+   if(!name)throw Error('Invalid display name: use 1–64 letters, numbers, spaces or common name punctuation');
    const selectedRoom = await getRoom(data.room);
    if (socketClosed || ws.readyState !== WebSocket.OPEN) throw Error('Connection closed');
    if(isSession&&(sessions.get(data.room)!==session||session.expiresAt<=Date.now()))throw Error('This rehearsal invitation has expired or ended');
    if (selectedRoom.peers.size >= MAX_PEERS_PER_ROOM) throw Error('Room at capacity');
-   peer.roomName=data.room;peer.name=name;peer.role=role;peer.section=['Soprano','Alto','Tenor','Bass','Other'].includes(data.section)?data.section:'Other';peer.room=selectedRoom;peer.room.peers.add(peer);
+   if(application && [...selectedRoom.peers].some(p=>p.memberId===application.subject))throw Error('Participant already connected');
+   if(application)peer.memberId=application.subject;
+   peer.roomName=data.room;peer.name=name;peer.role=role;peer.section=!application&&['Soprano','Alto','Tenor','Bass','Other'].includes(data.section)?data.section:'Other';peer.room=selectedRoom;peer.room.peers.add(peer);
    selectedRoom.revision=(selectedRoom.revision||0)+1;
    sendRoster(selectedRoom);
    if(selectedRoom.recorder)selectedRoom.recorder=null;
    sendRecordingState(selectedRoom,'Participants changed; confirm consent again before recording');
-   reply(ws,id,{routerRtpCapabilities:peer.room.router.rtpCapabilities,existingProducers:[...peer.room.peers].filter(p=>p!==peer).flatMap(p=>[...p.producers.values()].map(x=>({producerId:x.id,name:p.name,section:p.section}))) });return;
+   reply(ws,id,{role,routerRtpCapabilities:peer.room.router.rtpCapabilities,existingProducers:[...peer.room.peers].filter(p=>p!==peer).flatMap(p=>[...p.producers.values()].map(x=>({producerId:x.id,name:p.name,section:p.section}))) });return;
    } finally { joining = false; }
   }
   if(!peer.room)throw Error('Join first');

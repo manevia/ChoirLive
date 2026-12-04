@@ -19,7 +19,7 @@ export class ChoirCoreClient {
  }
  on(event, cb) { this.listeners.set(event, cb); if(event==='recordingState'&&this.lastRecordingState)cb(this.lastRecordingState);return () => this.listeners.delete(event); }
  emit(event, data) { try { this.listeners.get(event)?.(data); } catch (error) { if (event !== 'error') this.listeners.get('error')?.(error); } }
- async connect({room, name, secret, role = 'singer', section = 'Other'}) {
+ async connect({room, name, secret, token, role = 'singer', section = 'Other'}) {
   if (this.ws) throw new Error('Client already connected');
   this.closed = false;
   const ws = new WebSocket(this.url);
@@ -70,11 +70,11 @@ export class ChoirCoreClient {
      }
     } catch (error) { this.emit('error', error); }
    });
-   const joined = await this.call('join', {room, name, secret, role, section});
+   const joined = await this.call('join', token===undefined ? {room, name, secret, role, section} : {room, token});
    this.device = new Device();
    await this.device.load({routerRtpCapabilities: joined.routerRtpCapabilities});
    // Receive-only sound engineers do not need (or get) an outgoing RTP transport.
-   if (role !== 'engineer') {
+   if ((joined.role ?? role) !== 'engineer') {
     const send = await this.call('createTransport');
     this.sendTransport = this.device.createSendTransport(send);
    this.monitorTransport(this.sendTransport,'send');

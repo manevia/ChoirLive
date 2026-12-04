@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { WebSocket } from 'ws';
+import {generateKeyPairSync,sign,randomUUID} from 'node:crypto';
 
 const port = 18090;
 const origin = 'https://choirlive.example.test';
+const appOrigin='https://matee.example.test';
+const appKeys=generateKeyPairSync('ed25519');
 const codeSinger = 'test-singer-code-12345';
 const codeConductor = 'test-conductor-code-12345';
 const codeEngineer = 'test-engineer-code-12345';
@@ -14,7 +17,7 @@ const child = spawn(process.execPath, ['index.mjs'], {
  env: {...process.env, PORT:String(port), ANNOUNCED_IP:'127.0.0.1',
   CHOIRCORE_SINGER_CODE:codeSinger, CHOIRCORE_CONDUCTOR_CODE:codeConductor,
   CHOIRCORE_ENGINEER_CODE:codeEngineer, CHOIRCORE_ADMIN_CODE:adminCode, CHOIRCORE_ACCOUNT_DB:':memory:',
-  CHOIRCORE_ALLOWED_ORIGINS:origin, MAX_PEERS_PER_ROOM:'2', MAX_ROOMS:'3', MAX_AUTH_FAILURES:'4'},
+  CHOIRCORE_ALLOWED_ORIGINS:origin+','+appOrigin, CHOIRCORE_APPLICATIONS_JSON:JSON.stringify([{issuer:'matee',origin:appOrigin,publicKey:appKeys.publicKey.export({format:'der',type:'spki'}).toString('base64')}]), MAX_PEERS_PER_ROOM:'2', MAX_ROOMS:'3', MAX_AUTH_FAILURES:'4'},
  stdio:['ignore','pipe','pipe']
 });
 let logs='';
@@ -61,6 +64,21 @@ try {
  assert.ok(healthy,'ChoirCore health endpoint failed; '+logs);
  assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status,404);
  await assert.rejects(connect('https://unauthorized.invalid'), /403|Unexpected server response/);
+ {
+ const app=await connect(appOrigin);
+ const appRoom='APP-matee-smoke';
+ const now=Math.floor(Date.now()/1000), encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
+ const body=encode({alg:'EdDSA',typ:'JWT'})+'.'+encode({iss:'matee',aud:'choircore',sub:'beta-observer',jti:randomUUID(),room:appRoom,name:'Beta Observer',role:'observer',iat:now,exp:now+60});
+ const appToken=body+'.'+sign(null,Buffer.from(body),appKeys.privateKey).toString('base64url');
+ const admission=await request(app,301,'join',{room:appRoom,token:appToken});
+ assert.equal(admission.data?.role,'engineer');
+ const roster=await request(app,302,'participants');
+ assert.equal(roster.data?.participants[0].id,'beta-observer');
+ assert.match((await request(app,303,'produce',{kind:'audio'})).error,/receive-only/);
+ assert.match((await request(app,304,'cue',{message:'test'})).error,/Action unavailable/);
+ assert.equal((await request(app,305,'leave')).data?.ok,true);
+ app.terminate();
+ }
  const host=await connect(origin);
  const created=await request(host,100,'createSession',{hostCode:codeConductor,title:'Choir practice',minutes:60});
  assert.ok(created.data?.room && created.data?.expiresAt>Date.now());
