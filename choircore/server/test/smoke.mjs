@@ -68,7 +68,7 @@ try {
  const app=await connect(appOrigin);
  const appRoom='APP-matee-smoke';
  const now=Math.floor(Date.now()/1000), encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
- const body=encode({alg:'EdDSA',typ:'JWT'})+'.'+encode({iss:'matee',aud:'choircore',sub:'beta-observer',jti:randomUUID(),room:appRoom,name:'Beta Observer',role:'observer',iat:now,exp:now+60});
+ const body=encode({alg:'EdDSA',typ:'JWT'})+'.'+encode({iss:'matee',aud:'choircore',sub:'beta-observer',jti:randomUUID(),room:appRoom,name:'Beta Observer',role:'observer',media:'video',iat:now,exp:now+60});
  const appToken=body+'.'+sign(null,Buffer.from(body),appKeys.privateKey).toString('base64url');
  const admission=await request(app,301,'join',{room:appRoom,token:appToken});
  assert.equal(admission.data?.role,'engineer');
