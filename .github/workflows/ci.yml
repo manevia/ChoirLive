@@ -91,6 +91,7 @@ jobs:
         working-directory: choircore/server
         run: npm install --no-audit --no-fund
       - run: node test/browser-media.mjs
+      - run: node test/browser-video.mjs
 
   deployment-preflight:
     runs-on: ubuntu-latest

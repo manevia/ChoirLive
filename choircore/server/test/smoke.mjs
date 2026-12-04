@@ -17,7 +17,7 @@ const child = spawn(process.execPath, ['index.mjs'], {
  env: {...process.env, PORT:String(port), ANNOUNCED_IP:'127.0.0.1',
   CHOIRCORE_SINGER_CODE:codeSinger, CHOIRCORE_CONDUCTOR_CODE:codeConductor,
   CHOIRCORE_ENGINEER_CODE:codeEngineer, CHOIRCORE_ADMIN_CODE:adminCode, CHOIRCORE_ACCOUNT_DB:':memory:',
-  CHOIRCORE_ALLOWED_ORIGINS:origin+','+appOrigin, CHOIRCORE_APPLICATIONS_JSON:JSON.stringify([{issuer:'matee',origin:appOrigin,publicKey:appKeys.publicKey.export({format:'der',type:'spki'}).toString('base64')}]), MAX_PEERS_PER_ROOM:'2', MAX_ROOMS:'3', MAX_AUTH_FAILURES:'4'},
+  CHOIRCORE_ENABLE_APPLICATION_VIDEO:'1',CHOIRCORE_ALLOWED_ORIGINS:origin+','+appOrigin, CHOIRCORE_APPLICATIONS_JSON:JSON.stringify([{issuer:'matee',origin:appOrigin,publicKey:appKeys.publicKey.export({format:'der',type:'spki'}).toString('base64')}]), MAX_PEERS_PER_ROOM:'2', MAX_ROOMS:'3', MAX_AUTH_FAILURES:'4'},
  stdio:['ignore','pipe','pipe']
 });
 let logs='';
@@ -72,6 +72,8 @@ try {
  const appToken=body+'.'+sign(null,Buffer.from(body),appKeys.privateKey).toString('base64url');
  const admission=await request(app,301,'join',{room:appRoom,token:appToken});
  assert.equal(admission.data?.role,'engineer');
+ assert.equal(admission.data?.mediaMode,'application-video');
+ assert.ok(admission.data.routerRtpCapabilities.codecs.some(c=>c.mimeType.toLowerCase()==='video/vp8'));
  const roster=await request(app,302,'participants');
  assert.equal(roster.data?.participants[0].id,'beta-observer');
  assert.match((await request(app,303,'produce',{kind:'audio'})).error,/receive-only/);

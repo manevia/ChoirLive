@@ -21,3 +21,7 @@ assert.throws(()=>admission.admit({origin:'https://other.example.test',room,toke
 assert.throws(()=>createApplicationAdmission(JSON.stringify([descriptor]),new Set()),/Invalid application/);
 assert.equal(createApplicationAdmission(undefined,new Set()).hasOrigin(origin),false);
 console.log('Application admission tests passed');
+
+const loopback={...descriptor,origin:'http://127.0.0.1:5179'};
+assert.throws(()=>createApplicationAdmission(JSON.stringify([loopback]),new Set([loopback.origin])),/Invalid application/);
+assert.equal(createApplicationAdmission(JSON.stringify([loopback]),new Set([loopback.origin]),{allowTestLoopback:true}).hasOrigin(loopback.origin),true);

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {selectPublicationSource,preferredVideoLayers} from '../mediaPolicy.mjs';
+const app={application:true,videoEnabled:true,role:'singer',occupied:[]};
+assert.equal(selectPublicationSource({...app,kind:'audio'}),'microphone');
+assert.equal(selectPublicationSource({...app,kind:'video',source:'camera'}),'camera');
+assert.equal(selectPublicationSource({...app,kind:'video',source:'screen'}),'screen');
+assert.throws(()=>selectPublicationSource({...app,kind:'video',source:'screen',occupied:['screen']}),/already in use/);
+assert.throws(()=>selectPublicationSource({...app,role:'engineer',kind:'video',source:'camera'}),/receive-only/);
+assert.throws(()=>selectPublicationSource({...app,kind:'audio',source:'camera'}),/Invalid publication/);
+assert.throws(()=>selectPublicationSource({...app,videoEnabled:false,kind:'video',source:'camera'}),/Video unavailable/);
+assert.throws(()=>selectPublicationSource({...app,application:false,kind:'video',source:'camera'}),/Audio only/);
+assert.deepEqual(preferredVideoLayers(1,0),{spatialLayer:1,temporalLayer:0});
+assert.throws(()=>preferredVideoLayers(3),/Invalid video quality/);
+console.log('Media publication policy checks passed');

@@ -5,6 +5,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import * as mediasoup from 'mediasoup';
 import {createAccounts} from './accounts.mjs';
 import {createApplicationAdmission,APP_ROOM_PREFIX,APPLICATION_ACTIONS} from './applicationAdmission.mjs';
+import {selectPublicationSource,preferredVideoLayers} from './mediaPolicy.mjs';
 const accounts=createAccounts();
 const port = Number(process.env.PORT || 8090);
 const singerCode = process.env.CHOIRCORE_SINGER_CODE;
@@ -32,6 +33,8 @@ const orphanCleanup = setInterval(() => {
 }, 60000);
 orphanCleanup.unref();
 const mediaCodecs = [{kind:'audio',mimeType:'audio/opus',clockRate:48000,channels:2,parameters:{useinbandfec:1}}];
+const applicationVideoEnabled=process.env.CHOIRCORE_ENABLE_APPLICATION_VIDEO==='1';
+const videoCodecs=[{kind:'video',mimeType:'video/VP8',clockRate:90000},{kind:'video',mimeType:'video/H264',clockRate:90000,parameters:{'packetization-mode':1,'level-asymmetry-allowed':1,'profile-level-id':'42e01f'}}];
 const choirMark = readFileSync(new URL('./choir-mark.svg', import.meta.url));
 const server = http.createServer((req,res)=>{
  const pathname = new URL(req.url || '/', 'http://localhost').pathname;
@@ -58,7 +61,7 @@ const allowedOrigins = new Set((process.env.CHOIRCORE_ALLOWED_ORIGINS || '').spl
 if (process.env.NODE_ENV === 'production' && allowedOrigins.size === 0) {
  throw new Error('CHOIRCORE_ALLOWED_ORIGINS must be configured in production');
 }
-const applicationAdmission=createApplicationAdmission(process.env.CHOIRCORE_APPLICATIONS_JSON,allowedOrigins);
+const applicationAdmission=createApplicationAdmission(process.env.CHOIRCORE_APPLICATIONS_JSON,allowedOrigins,{allowTestLoopback:process.env.NODE_ENV==='test'});
 // Rate limits are based on the actual TCP peer, not an untrusted forwarded header.
 const MAX_AUTH_FAILURES = Number(process.env.MAX_AUTH_FAILURES || 10);
 const AUTH_WINDOW_MS = 60000;
@@ -140,8 +143,9 @@ async function getRoom(name) {
  if (existing) return existing;
  if (pendingRooms.has(name)) return pendingRooms.get(name);
  if (rooms.size + pendingRooms.size >= MAX_ROOMS) throw Error('Room limit reached');
- const opening = worker.createRouter({mediaCodecs}).then(router => {
-  const room = {router, peers:new Set()};
+ const application=name.startsWith(APP_ROOM_PREFIX), videoEnabled=application&&applicationVideoEnabled;
+ const opening = worker.createRouter({mediaCodecs:videoEnabled?[...mediaCodecs,...videoCodecs]:mediaCodecs}).then(router => {
+  const room = {router, peers:new Set(),application,videoEnabled};
   rooms.set(name, room);
   return room;
  }).finally(() => pendingRooms.delete(name));
@@ -159,12 +163,20 @@ function sendRoster(room){
 function sendRecordingState(room,reason=''){
  for(const p of room.peers)notify(p.ws,'recordingState',{active:!!room.recorder,by:room.recorder?.name||'',own:room.recorder===p,reason,revision:room.revision||0});
 }
+function producerDescriptor(peer,prod){return {producerId:prod.id,name:peer.name,section:peer.section,participantId:peer.memberId,kind:prod.kind,source:prod.appData.source};}
+function removePublication(peer,producerId,close=true){
+ const prod=peer.producers.get(producerId);
+ if(!prod)return;
+ peer.producers.delete(producerId);
+ if(close&&!prod.closed)prod.close();
+ if(peer.room)for(const participant of peer.room.peers)if(participant!==peer)notify(participant.ws,'producerClosed',{producerId});
+}
 function closePeer(peer){
  if(!peer.room)return;
  const r=peer.room;
- for(const prod of peer.producers.values())for(const p of r.peers)if(p!==peer)notify(p.ws,'producerClosed',{producerId:prod.id});
+ for(const id of [...peer.producers.keys()])removePublication(peer,id);
  for(const t of peer.transports.values())t.close();
- peer.transports.clear();peer.producers.clear();peer.consumers.clear();
+ peer.transports.clear();peer.producers.clear();peer.consumers.clear();peer.publishing.clear();peer.consuming.clear();
  r.peers.delete(peer);
  sendRoster(r);
  r.revision=(r.revision||0)+1;
@@ -183,7 +195,7 @@ wss.on('connection',(ws,req)=>{
  let joining = false;
  let socketClosed = false;
  const remoteAddress = ws._socket?.remoteAddress || 'unknown';
- const peer={ws,memberId:crypto.randomUUID(),room:null,roomName:null,transports:new Map(),producers:new Map(),consumers:new Map()};
+ const peer={ws,memberId:crypto.randomUUID(),room:null,roomName:null,transports:new Map(),producers:new Map(),consumers:new Map(),publishing:new Set(),consuming:new Set()};
  ws.on('message',async raw=>{
   const now = Date.now();
   if (now - windowStart >= 10000) { windowStart = now; messageCount = 0; }
@@ -313,7 +325,7 @@ wss.on('connection',(ws,req)=>{
    sendRoster(selectedRoom);
    if(selectedRoom.recorder)selectedRoom.recorder=null;
    sendRecordingState(selectedRoom,'Participants changed; confirm consent again before recording');
-   reply(ws,id,{role,routerRtpCapabilities:peer.room.router.rtpCapabilities,existingProducers:[...peer.room.peers].filter(p=>p!==peer).flatMap(p=>[...p.producers.values()].map(x=>({producerId:x.id,name:p.name,section:p.section}))) });return;
+   reply(ws,id,{role,mediaMode:peer.room.application?(peer.room.videoEnabled?'application-video':'application-audio'):'choir-audio',routerRtpCapabilities:peer.room.router.rtpCapabilities,existingProducers:[...peer.room.peers].filter(p=>p!==peer).flatMap(p=>[...p.producers.values()].map(x=>producerDescriptor(p,x))) });return;
    } finally { joining = false; }
   }
   if(!peer.room)throw Error('Join first');
@@ -372,19 +384,48 @@ wss.on('connection',(ws,req)=>{
    const t=peer.transports.get(data.transportId);if(!t)throw Error('Unknown transport');await t.connect({dtlsParameters:data.dtlsParameters});reply(ws,id,{ok:true});return;
   }
   if(action==='produce'){
-   if(peer.role==='engineer')throw Error('Engineers are receive-only');
-   if(peer.producers.size >= 1)throw Error('Only one microphone track is allowed');
-   const t=peer.transports.get(data.transportId);if(!t)throw Error('Unknown transport');if(data.kind!=='audio')throw Error('Audio only');
-   const prod=await t.produce({kind:'audio',rtpParameters:data.rtpParameters,appData:{section:peer.section}});peer.producers.set(prod.id,prod);
-   prod.on('transportclose',()=>peer.producers.delete(prod.id));reply(ws,id,{id:prod.id});
-   for(const p of peer.room.peers)if(p!==peer)notify(p.ws,'newProducer',{producerId:prod.id,name:peer.name,section:prod.appData.section});return;
+   const room=peer.room;
+   const source=selectPublicationSource({application:room.application,videoEnabled:room.videoEnabled,role:peer.role,kind:data.kind,source:data.source,occupied:[...peer.publishing,...[...peer.producers.values()].map(p=>p.appData.source)]});
+   const t=peer.transports.get(data.transportId);if(!t)throw Error('Unknown transport');
+   peer.publishing.add(source);
+   try{
+    const prod=await t.produce({kind:data.kind,rtpParameters:data.rtpParameters,appData:{section:peer.section,source}});
+    if(peer.room!==room||socketClosed||prod.closed){if(!prod.closed)prod.close();throw Error('Publication ended');}
+    peer.producers.set(prod.id,prod);
+    prod.on('transportclose',()=>removePublication(peer,prod.id,false));
+    reply(ws,id,{id:prod.id});
+    for(const p of room.peers)if(p!==peer)notify(p.ws,'newProducer',producerDescriptor(peer,prod));
+   }finally{peer.publishing.delete(source);}
+   return;
+  }
+  if(action==='closeProducer'){
+   if(!peer.room.application)throw Error('Action unavailable in rehearsal rooms');
+   if(!peer.producers.has(data.producerId))throw Error('Unknown publication');
+   removePublication(peer,data.producerId);reply(ws,id,{ok:true});return;
   }
   if(action==='consume'){
-   if(peer.consumers.size >= MAX_PEERS_PER_ROOM)throw Error('Consumer limit reached');
+   const room=peer.room, limit=MAX_PEERS_PER_ROOM*(room.videoEnabled?3:1);
+   if(peer.consumers.size+peer.consuming.size>=limit)throw Error('Consumer limit reached');
+   if(peer.consuming.has(data.producerId)||[...peer.consumers.values()].some(c=>c.producerId===data.producerId))throw Error('Already consuming publication');
    const t=peer.transports.get(data.transportId);if(!t)throw Error('Unknown transport');
-   if(!peer.room.router.canConsume({producerId:data.producerId,rtpCapabilities:data.rtpCapabilities}))throw Error('Cannot consume');
-   const c=await t.consume({producerId:data.producerId,rtpCapabilities:data.rtpCapabilities,paused:true});peer.consumers.set(c.id,c);c.on('transportclose',()=>peer.consumers.delete(c.id));
-   reply(ws,id,{id:c.id,producerId:c.producerId,kind:c.kind,rtpParameters:c.rtpParameters});return;
+   if(![...room.peers].some(p=>p!==peer&&p.producers.has(data.producerId))||!room.router.canConsume({producerId:data.producerId,rtpCapabilities:data.rtpCapabilities}))throw Error('Cannot consume');
+   peer.consuming.add(data.producerId);
+   try{
+    const c=await t.consume({producerId:data.producerId,rtpCapabilities:data.rtpCapabilities,paused:true});
+    if(peer.room!==room||socketClosed||c.closed){if(!c.closed)c.close();throw Error('Subscription ended');}
+    peer.consumers.set(c.id,c);
+    const remove=()=>peer.consumers.delete(c.id);
+    c.on('transportclose',remove);c.on('producerclose',remove);
+    reply(ws,id,{id:c.id,producerId:c.producerId,kind:c.kind,rtpParameters:c.rtpParameters});
+   }finally{peer.consuming.delete(data.producerId);}
+   return;
+  }
+  if(action==='setVideoQuality'){
+   if(!peer.room.videoEnabled)throw Error('Video unavailable');
+   const c=peer.consumers.get(data.consumerId);if(!c||c.kind!=='video')throw Error('Unknown video subscription');
+   const layers=preferredVideoLayers(data.spatialLayer,data.temporalLayer);
+   if(!['simulcast','svc'].includes(c.type)){reply(ws,id,{applied:false});return;}
+   await c.setPreferredLayers(layers);reply(ws,id,{applied:true});return;
   }
   if(action==='resumeConsumer'){const c=peer.consumers.get(data.consumerId);if(!c)throw Error('Unknown consumer');await c.resume();reply(ws,id,{ok:true});return;}
   if(action==='reaction'){
